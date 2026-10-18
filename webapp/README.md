@@ -9,7 +9,10 @@ npm install      # first time only
 npm run dev      # opens http://localhost:5173
 ```
 
-- **Coin / timeframe** — every `<market>_<interval>.csv` in the store (1h … 1M), plus `2d`: pairs of
+- **Coin / timeframe** — every `<market>_<interval>.csv` in the store (1h … 1M), shown as
+  `0G-EUR · Zero Gravity`: the coin names come from Bitvavo's public asset list (fetched by the dev
+  server at most once an hour and kept in `../output/bitvavo-asset-names.json` for offline use), the
+  filter box matches ticker or name. Plus `2d`: pairs of
   daily candles merged on the fly by the dev server (same rules as the Java `DerivedInterval`, so it
   matches the "2d" rows of the report), listed between 1d and 1W.
   Coins you actually traded (ledger `../output/balance-bitvavo/trades.csv`, written by

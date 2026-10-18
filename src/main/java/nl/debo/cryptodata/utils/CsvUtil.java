@@ -1,6 +1,7 @@
 package nl.debo.cryptodata.utils;
 
 import nl.debo.cryptodata.tools.CryptoAnalysis;
+import nl.debo.cryptodata.tools.PairSymbols;
 import nl.debo.cryptodata.tools.ResultRow;
 
 import java.io.IOException;
@@ -11,22 +12,26 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Reads and writes the
- * {@code symbol,interval,begin,time,close,rsi,stochRsi,k,d,macd,macdSignal,macdHistogram,madr,macdStat,tenkan,kijun,senkouA,senkouB,ichimokuStat}
+ * {@code symbol,name,interval,begin,time,close,rsi,stochRsi,k,d,macd,macdSignal,macdHistogram,madr,macdStat,tenkan,kijun,senkouA,senkouB,ichimokuStat}
  * CSV produced by {@link CryptoAnalysis}. The column layout is fixed; an
  * indicator that was left out of the run has an empty cell, which reads back
- * as {@link Double#NaN}. Older files may end with a news headline column
- * (possibly containing commas); it is parsed with a field limit and
- * discarded.
+ * as {@link Double#NaN}. Older files have no name column (the ticker then
+ * doubles as name) and may end with a news headline column (possibly
+ * containing commas); it is parsed with a field limit and discarded.
  */
 public final class CsvUtil {
 
-    public static final String HEADER = "symbol,interval,begin,time,close,rsi,stochRsi,k,d,macd,macdSignal,macdHistogram,madr,macdStat,tenkan,kijun,senkouA,senkouB,ichimokuStat";
+    public static final String HEADER = "symbol,name,interval,begin,time,close,rsi,stochRsi,k,d,macd,macdSignal,macdHistogram,madr,macdStat,tenkan,kijun,senkouA,senkouB,ichimokuStat";
 
     /** Widest historical layout: the current columns plus the old news column. */
-    private static final int MAX_FIELD_COUNT = 20;
+    private static final int MAX_FIELD_COUNT = 21;
+
+    /** An interval cell such as {@code 1d}, {@code 1W} or {@code 1M}: tells the name column apart from the interval. */
+    private static final Pattern INTERVAL = Pattern.compile("\\d+[mhdwWM]");
 
     private CsvUtil() {
     }
@@ -50,6 +55,7 @@ public final class CsvUtil {
             for (var r : results) {
                 var csvLine = String.join(",",
                         r.symbol(),
+                        r.name(),
                         r.interval(),
                         r.begin(),
                         r.time(),
@@ -85,7 +91,8 @@ public final class CsvUtil {
     /**
      * Parses the CSV into {@link ResultRow} values. The first line
      * is treated as a header and skipped; malformed lines are reported and skipped.
-     * Empty indicator cells read back as NaN. Older files are accepted:
+     * Empty indicator cells read back as NaN. Older files are accepted: a
+     * missing name column falls back to the pair's base coin ({@code BTC}),
      * missing MACD numbers default to zero, missing madr/macdStat to the
      * neutral 0.5, missing Ichimoku values to NaN (not part of that run),
      * and the news column that older layouts end with is discarded.
@@ -104,6 +111,18 @@ public final class CsvUtil {
             if (f.length < 8) {
                 System.err.println(ConsoleColor.orange("Skipping malformed line " + (i + 1) + ": " + line));
                 continue;
+            }
+
+            // The newest layout carries the coin name at index 1 and the
+            // interval at index 2; older layouts have the interval at index 1.
+            // Decided per line, so a day's file that started in the old
+            // layout and got new-layout rows appended still reads back.
+            String name = PairSymbols.base(f[0]);
+            if (!isInterval(f[1]) && isInterval(f[2])) {
+                name = f[1];
+                var rest = new ArrayList<>(java.util.Arrays.asList(f));
+                rest.remove(1);
+                f = rest.toArray(String[]::new);
             }
 
             // Newer layouts have the Dutch begin date at index 2 and the
@@ -131,6 +150,7 @@ public final class CsvUtil {
 
             rows.add(new ResultRow(
                     f[0],
+                    name,
                     f[1],
                     begin,
                     f[2],
@@ -176,6 +196,10 @@ public final class CsvUtil {
     /** True for a numeric or empty cell — anything but the free-text news column of old files. */
     private static boolean isCell(String value) {
         return value.isEmpty() || isNumeric(value);
+    }
+
+    private static boolean isInterval(String value) {
+        return INTERVAL.matcher(value).matches();
     }
 
     private static boolean isNumeric(String value) {

@@ -18,7 +18,7 @@ The interesting work happens in three layers:
 
 ```mermaid
 flowchart TD
-    SYM[symbols-bitvavo\none market per line] --> CA[CryptoAnalysis.run]
+    SYM[BitvavoClient.getMarketsAsync\nlive EUR markets + coin names] --> CA[CryptoAnalysis.run]
     IND[indicators\nRSI, STOCH-RSI, K, D, MACD, MADR, ICHIMOKU\nany combination] --> CA
     CA -->|"symbol × interval (1d, 1W, 1M)"| LKS[LocalKlineSource]
     LKS -->|update on demand| IMP[KlineHistoryImporter]
@@ -33,7 +33,7 @@ flowchart TD
 
 ## Choosing the indicators
 
-The `indicators` resource (next to `symbols-bitvavo`) lists the indicators the
+The `indicators` resource lists the indicators the
 run reports on, one per line, `#` for comments — any combination of `RSI`,
 `STOCH-RSI`, `K`, `D`, `MACD`, `MADR` and `ICHIMOKU` (`MACD` covers the MACD
 line, signal line, histogram and the normalized MACD stat; `ICHIMOKU` the

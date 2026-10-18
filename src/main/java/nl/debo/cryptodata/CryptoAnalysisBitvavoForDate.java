@@ -25,7 +25,9 @@ import java.util.Scanner;
  * <p>Indicators only look backward, so on the same candle store a backdated
  * run reproduces exactly what a live run at the end of that day would have
  * produced. A weekly or monthly candle still open on the chosen date is
- * ignored, just as its open counterpart is in a live run.</p>
+ * ignored, just as its open counterpart is in a live run. The market list
+ * is today's, though: a coin Bitvavo did not trade yet on the chosen date
+ * simply has no candles there and yields no row.</p>
  *
  * <p>Reports land in {@code output/data-bitvavo-fordate<date>.csv/.xlsx} —
  * a separate base name, so a backdated run never appends to the
@@ -45,10 +47,11 @@ public final class CryptoAnalysisBitvavoForDate {
         Instant cutoff = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 
         Path klinesDir = FileUtil.applicationDir().resolve("output/klines-bitvavo");
+        var bitvavo = new BitvavoClient();
 
         new CryptoAnalysis(
-                new LocalKlineSource(klinesDir, new KlineHistoryImporter(new BitvavoClient(), klinesDir), cutoff),
-                "symbols-bitvavo",
+                new LocalKlineSource(klinesDir, new KlineHistoryImporter(bitvavo, klinesDir), cutoff),
+                bitvavo,
                 INTERVALS,
                 Indicator.readSelection(CryptoAnalysisBitvavoForDate.class, INDICATORS_FILE),
                 "data-bitvavo-fordate",

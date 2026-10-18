@@ -108,6 +108,7 @@ public final class XslxPrinter {
     // >=0.7 (sell) and <=0.3 (buy) instead.
     private static final List<Column> COLUMNS = List.of(
             Column.text("Symbol", 14, ResultRow::symbol),
+            Column.text("Name", 22, ResultRow::name),
             Column.center("EUR/USD", 10, null, ResultRow::quoteCurrency),
             Column.center("Interval", 11, null, ResultRow::interval),
             Column.center("Begin", 14, null, ResultRow::begin),

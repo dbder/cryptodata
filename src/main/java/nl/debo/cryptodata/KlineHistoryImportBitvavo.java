@@ -1,6 +1,7 @@
 package nl.debo.cryptodata;
 
 import nl.debo.cryptodata.tools.BitvavoClient;
+import nl.debo.cryptodata.tools.Market;
 import nl.debo.cryptodata.tools.KlineHistoryImporter;
 import nl.debo.cryptodata.utils.ConsoleColor;
 import nl.debo.cryptodata.utils.FileUtil;
@@ -32,21 +33,16 @@ public final class KlineHistoryImportBitvavo {
 
     public static void main(String[] args) throws Exception {
         Path appDir = FileUtil.applicationDir();
-        List<String> markets = FileUtil.readLinesWithFallback(
-                KlineHistoryImportBitvavo.class,
-                "symbols-bitvavo",
-                appDir.resolve("symbols-bitvavo"),
-                Path.of("src/main/resources/nl/debo/cryptodata/symbols-bitvavo"),
-                Path.of("symbols-bitvavo")
-        );
+        var bitvavo = new BitvavoClient();
 
-        List<String> activeMarkets = markets.stream()
-                .map(String::trim)
-                .filter(s -> !s.isEmpty() && !s.startsWith("#"))
+        // Bitvavo's live list of EUR markets, so a newly listed coin gets
+        // its history on the next import without editing anything.
+        List<String> activeMarkets = bitvavo.getMarketsAsync().join().stream()
+                .map(Market::symbol)
                 .toList();
 
         Path klinesDir = appDir.resolve("output/klines-bitvavo");
-        var importer = new KlineHistoryImporter(new BitvavoClient(), klinesDir);
+        var importer = new KlineHistoryImporter(bitvavo, klinesDir);
 
         System.out.println(ConsoleColor.green(
                 "Bitvavo kline history import started: " + activeMarkets.size() + " markets x "

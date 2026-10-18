@@ -51,6 +51,7 @@ export default function AllCoinsModal({ markets, interval, config, onClose }) {
     () => markets.filter((m) => m.intervals.includes(interval)).map((m) => m.market),
     [markets, interval]
   );
+  const nameOf = useMemo(() => Object.fromEntries(markets.map((m) => [m.market, m.name])), [markets]);
 
   // Close on Escape.
   useEffect(() => {
@@ -211,7 +212,7 @@ export default function AllCoinsModal({ markets, interval, config, onClose }) {
             <tbody>
               {sorted.map((r) => (
                 <tr key={r.market}>
-                  <td>{r.market}</td>
+                  <td>{r.market} <span className="muted">{nameOf[r.market]}</span></td>
                   <td>
                     <select className="cat" value={r.category} onChange={(e) => moveTo(r.market, e.target.value)} title={`group of ${baseOf(r.market)} (all its markets)`}>
                       {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}

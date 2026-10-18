@@ -16,14 +16,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Exchange-independent analysis pipeline: fetches klines for every
- * symbol/interval combination from a {@link KlineSource}, computes the
+ * Exchange-independent analysis pipeline: asks a {@link MarketSource} which
+ * markets the exchange trades right now, fetches klines for every
+ * market/interval combination from a {@link KlineSource}, computes the
  * selected {@link Indicator}s (RSI / Stochastic RSI / K / D / MACD / MADR /
  * Ichimoku Cloud)
  * and writes the results as CSV and XLSX reports.
  *
  * <p>Everything exchange-specific comes in through the constructor: the
- * client, the symbols file, the interval names and the indicator selection.
+ * client, the market list, the interval names and the indicator selection.
  *
  * <p>Optionally the run also covers {@link DerivedInterval}s the exchange
  * does not offer, such as {@code 2d} merged from {@code 1d} candles. Their
@@ -46,7 +47,7 @@ public final class CryptoAnalysis {
     private static final int KLINE_LIMIT = 200;
 
     private final KlineSource client;
-    private final String symbolsFileName;
+    private final MarketSource markets;
     private final List<String> intervals;
     private final List<DerivedInterval> derivedIntervals;
     private final Set<Indicator> indicators;
@@ -55,8 +56,8 @@ public final class CryptoAnalysis {
 
     /**
      * @param client         exchange to fetch klines from
-     * @param symbolsFileName name of the symbols file/resource, one symbol per
-     *                        line in the exchange's own format
+     * @param markets        the markets to analyse, e.g. the exchange's live
+     *                       market list
      * @param intervals      interval names in the exchange's own format
      * @param indicators     the indicators to report on, e.g. from
      *                       {@link Indicator#readSelection}
@@ -64,12 +65,12 @@ public final class CryptoAnalysis {
      */
     public CryptoAnalysis(
             KlineSource client,
-            String symbolsFileName,
+            MarketSource markets,
             List<String> intervals,
             Set<Indicator> indicators,
             String outputBaseName
     ) {
-        this(client, symbolsFileName, intervals, indicators, outputBaseName, LocalDate.now());
+        this(client, markets, intervals, indicators, outputBaseName, LocalDate.now());
     }
 
     /**
@@ -80,13 +81,13 @@ public final class CryptoAnalysis {
      */
     public CryptoAnalysis(
             KlineSource client,
-            String symbolsFileName,
+            MarketSource markets,
             List<String> intervals,
             Set<Indicator> indicators,
             String outputBaseName,
             LocalDate reportDate
     ) {
-        this(client, symbolsFileName, intervals, List.of(), indicators, outputBaseName, reportDate);
+        this(client, markets, intervals, List.of(), indicators, outputBaseName, reportDate);
     }
 
     /**
@@ -99,7 +100,7 @@ public final class CryptoAnalysis {
      */
     public CryptoAnalysis(
             KlineSource client,
-            String symbolsFileName,
+            MarketSource markets,
             List<String> intervals,
             List<DerivedInterval> derivedIntervals,
             Set<Indicator> indicators,
@@ -107,7 +108,7 @@ public final class CryptoAnalysis {
             LocalDate reportDate
     ) {
         this.client = DerivedIntervalKlineSource.wrap(client, derivedIntervals);
-        this.symbolsFileName = symbolsFileName;
+        this.markets = markets;
         this.intervals = List.copyOf(intervals);
         this.derivedIntervals = List.copyOf(derivedIntervals);
         this.indicators = Set.copyOf(indicators);
@@ -124,23 +125,12 @@ public final class CryptoAnalysis {
                 MADR_SMA_PERIOD, normalizer, normalizer, ICHIMOKU_PERIODS);
 
         Path appDir = FileUtil.applicationDir();
-        List<String> symbols = FileUtil.readLinesWithFallback(
-                CryptoAnalysis.class,
-                symbolsFileName,
-                appDir.resolve(symbolsFileName),
-                Path.of("src/main/resources/nl/debo/cryptodata/" + symbolsFileName),
-                Path.of(symbolsFileName)
-        );
+        List<Market> activeMarkets = markets.getMarketsAsync().join();
 
         var dateStr = reportDate.toString();
         var csvPath = appDir.resolve("output/" + outputBaseName + dateStr + ".csv");
         var xlsxPath = appDir.resolve("output/" + outputBaseName + dateStr + ".xlsx");
         CsvUtil.ensureHeader(csvPath);
-
-        List<String> activeSymbols = symbols.stream()
-                .map(String::trim)
-                .filter(s -> !s.isEmpty() && !s.startsWith("#"))
-                .toList();
 
         // The exchange intervals plus the derived ones; the decorated client
         // knows which is which.
@@ -148,25 +138,25 @@ public final class CryptoAnalysis {
         derivedIntervals.forEach(d -> allIntervals.add(d.name()));
 
         System.out.println(ConsoleColor.green(
-                "Crypto analysis started: " + activeSymbols.size() + " symbols x "
+                "Crypto analysis started: " + activeMarkets.size() + " markets x "
                         + allIntervals.size() + " intervals " + allIntervals
                         + ", indicators: " + Indicator.describe(indicators)));
 
         List<ResultRow> results = Collections.synchronizedList(new ArrayList<>());
 
         try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<CompletableFuture<Void>> futures = activeSymbols.parallelStream()
-                    .flatMap(symbol -> allIntervals.stream().map(interval ->
-                            client.getKlinesAsync(symbol, interval, KLINE_LIMIT)
+            List<CompletableFuture<Void>> futures = activeMarkets.parallelStream()
+                    .flatMap(market -> allIntervals.stream().map(interval ->
+                            client.getKlinesAsync(market.symbol(), interval, KLINE_LIMIT)
                                     .thenAcceptAsync(klines ->
-                                            analyzer.latestRow(symbol, interval, klines)
+                                            analyzer.latestRow(market, interval, klines)
                                                     .ifPresent(row -> {
                                                         printRow(row);
                                                         results.add(row);
                                                     }), executor)
                                     .exceptionally(e -> {
                                         System.err.println(ConsoleColor.orange(
-                                                "Error processing symbol " + symbol + " (" + interval + "): " + e.getMessage()));
+                                                "Error processing market " + market.symbol() + " (" + interval + "): " + e.getMessage()));
                                         return null;
                                     })))
                     .toList();
@@ -221,7 +211,7 @@ public final class CryptoAnalysis {
     /** One console line per row; indicators left out of the run are not printed. */
     private static void printRow(ResultRow row) {
         var line = new StringBuilder()
-                .append(row.symbol()).append(" | ")
+                .append(row.symbol()).append(" (").append(row.name()).append(") | ")
                 .append(row.interval()).append(" | ")
                 .append(row.begin()).append(" | ")
                 .append(row.time())

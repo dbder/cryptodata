@@ -1,6 +1,8 @@
 package nl.debo.cryptodata;
 
 import nl.debo.cryptodata.predict.AlwaysUpBaseline;
+import nl.debo.cryptodata.tools.BitvavoClient;
+import nl.debo.cryptodata.tools.Market;
 import nl.debo.cryptodata.predict.Dataset;
 import nl.debo.cryptodata.predict.IndicatorFeatures;
 import nl.debo.cryptodata.predict.LogisticRegression;
@@ -59,17 +61,10 @@ public final class PredictionBacktest {
 
     public static void main(String[] args) throws Exception {
         Path appDir = FileUtil.applicationDir();
-        List<String> symbols = FileUtil.readLinesWithFallback(
-                PredictionBacktest.class,
-                "symbols-bitvavo",
-                appDir.resolve("symbols-bitvavo"),
-                Path.of("src/main/resources/nl/debo/cryptodata/symbols-bitvavo"),
-                Path.of("symbols-bitvavo")
-        );
 
-        List<String> activeSymbols = symbols.stream()
-                .map(String::trim)
-                .filter(s -> !s.isEmpty() && !s.startsWith("#"))
+        // Same market list as the importer: what Bitvavo trades right now.
+        List<String> activeSymbols = new BitvavoClient().getMarketsAsync().join().stream()
+                .map(Market::symbol)
                 .toList();
 
         var extractor = new IndicatorFeatures();

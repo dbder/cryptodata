@@ -20,8 +20,14 @@ import java.util.List;
  * only the combinations the analysis actually uses are touched. Run
  * {@link KlineHistoryImportBitvavo} to refresh the whole store.
  *
+ * <p>The markets come straight from Bitvavo: every market quoted in EUR
+ * that is trading at the moment of the run, with the coin's full name for
+ * the report (see {@link BitvavoClient#getMarketsAsync()}). A coin that
+ * Bitvavo lists or delists shows up or disappears on the next run, nothing
+ * to maintain by hand.</p>
+ *
  * <p>Which indicators the run reports on comes from the {@code indicators}
- * resource next to {@code symbols-bitvavo}: any combination of RSI,
+ * resource: any combination of RSI,
  * STOCH-RSI, K, D, MACD, MADR and ICHIMOKU, one per line (see {@link Indicator}). A file
  * of the same name next to the application overrides the resource.</p>
  *
@@ -50,10 +56,11 @@ public final class CryptoAnalysisBitvavo {
 
     public static void main(String[] args) throws Exception {
         Path klinesDir = FileUtil.applicationDir().resolve("output/klines-bitvavo");
+        var bitvavo = new BitvavoClient();
 
         new CryptoAnalysis(
-                new LocalKlineSource(klinesDir, new KlineHistoryImporter(new BitvavoClient(), klinesDir)),
-                "symbols-bitvavo",
+                new LocalKlineSource(klinesDir, new KlineHistoryImporter(bitvavo, klinesDir)),
+                bitvavo,
                 INTERVALS,
                 DERIVED_INTERVALS,
                 Indicator.readSelection(CryptoAnalysisBitvavo.class, INDICATORS_FILE),

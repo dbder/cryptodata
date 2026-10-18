@@ -69,7 +69,7 @@ public final class IndicatorAnalyzer {
      * usually does) or not (a market without trades in the open candle, a
      * store of closed candles).
      */
-    public Optional<ResultRow> latestRow(String symbol, String interval, List<Kline> klines) {
+    public Optional<ResultRow> latestRow(Market market, String interval, List<Kline> klines) {
         long now = System.currentTimeMillis();
         var closedKlines = klines.stream()
                 .filter(k -> k.closeTime() <= now)
@@ -136,7 +136,8 @@ public final class IndicatorAnalyzer {
             double close = closedKlines.get(i).close();
 
             return Optional.of(new ResultRow(
-                    symbol,
+                    market.symbol(),
+                    market.name(),
                     interval,
                     DutchDate.compact(closedKlines.get(i).openTime()),
                     time.toString(),

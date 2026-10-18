@@ -2,7 +2,8 @@ package nl.debo.cryptodata.tools;
 
 /**
  * One line of the report: the latest complete indicator values for a
- * symbol/interval combination.
+ * symbol/interval combination, with the coin's full name ({@code "Bitcoin"}
+ * for {@code "BTC-EUR"}) so the report reads without a ticker lookup.
  *
  * <p>An indicator that was not selected for the run (see {@link Indicator})
  * is stored as {@link Double#NaN}: the row simply has no value for it, and
@@ -15,6 +16,7 @@ package nl.debo.cryptodata.tools;
  */
 public record ResultRow(
         String symbol,
+        String name,
         String interval,
         String begin,
         String time,

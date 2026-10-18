@@ -24,6 +24,13 @@ const INDICATOR_FILES = ['../indicators', '../src/main/resources/nl/debo/cryptod
 
 const INTERVAL_ORDER = ['1h', '2h', '4h', '6h', '8h', '12h', '1d', '2d', '1W', '1M'];
 
+// Coin names ("BTC" → "Bitcoin") come from Bitvavo's public asset list, like the Java report
+// (BitvavoClient.getMarketsAsync). Fetched at most once an hour; the last answer is kept on disk so
+// the names are there offline too, and a coin without a name entry shows its ticker.
+const ASSETS_URL = 'https://api.bitvavo.com/v2/assets';
+const NAMES_CACHE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../output/bitvavo-asset-names.json');
+const NAMES_TTL_MS = 60 * 60 * 1000;
+
 // Intervals the store does not hold itself, merged from a base interval on request (mirrors the
 // Java DerivedInterval): `2d` is every two consecutive 1d candles taken together.
 const DERIVED = { '2d': { base: '1d', factor: 2 } };
@@ -75,6 +82,30 @@ function derive(base, factor, now = Date.now()) {
   return out;
 }
 
+let namesCache = null;   // { fetchedAt, names: { BTC: 'Bitcoin', … } }
+
+/** Asset symbol → full name, from Bitvavo (fresh within the TTL), else the disk copy, else {}. */
+async function assetNames() {
+  if (namesCache && Date.now() - namesCache.fetchedAt < NAMES_TTL_MS) return namesCache.names;
+  try {
+    const r = await fetch(ASSETS_URL);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const names = Object.fromEntries((await r.json()).filter((a) => a.symbol && a.name).map((a) => [a.symbol, a.name]));
+    namesCache = { fetchedAt: Date.now(), names };
+    fs.writeFileSync(NAMES_CACHE, JSON.stringify(names, null, 1));
+  } catch (e) {
+    console.warn(`[names] Bitvavo assets not fetched (${e.message}); using the cached names`);
+    if (!namesCache) {
+      const names = fs.existsSync(NAMES_CACHE) ? JSON.parse(fs.readFileSync(NAMES_CACHE, 'utf8')) : {};
+      namesCache = { fetchedAt: 0, names };   // fetchedAt 0: try Bitvavo again on the next request
+    }
+  }
+  return namesCache.names;
+}
+
+/** Coin name of a market: "BTC-EUR" → "Bitcoin", or the base ticker when unknown. */
+const nameOf = (names, market) => names[market.split('-')[0]] ?? market.split('-')[0];
+
 function json(res, status, body) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json');
@@ -91,10 +122,11 @@ function klineApi() {
 }
 
 function mount(middlewares) {
-  middlewares.use('/api/markets', (req, res) => {
+  middlewares.use('/api/markets', async (req, res) => {
         if (!fs.existsSync(KLINES_DIR)) {
           return json(res, 404, { error: `candle store not found: ${KLINES_DIR}` });
         }
+        const names = await assetNames();
         const markets = {};
         for (const file of fs.readdirSync(KLINES_DIR)) {
           const m = /^(.+)_([^_]+)\.csv$/.exec(file);
@@ -111,6 +143,7 @@ function mount(middlewares) {
           .sort()
           .map((market) => ({
             market,
+            name: nameOf(names, market),
             intervals: markets[market].sort(
               (a, b) => INTERVAL_ORDER.indexOf(a) - INTERVAL_ORDER.indexOf(b)
             ),
@@ -137,10 +170,11 @@ function mount(middlewares) {
   // The report rows (what CryptoAnalysisBitvavo writes to the XLSX), computed from the store on
   // request: every market × REPORT_INTERVALS. Rows are cached per source file until it changes, so
   // the first call does the work and later ones are instant.
-  middlewares.use('/api/report', (req, res) => {
+  middlewares.use('/api/report', async (req, res) => {
         if (!fs.existsSync(KLINES_DIR)) {
           return json(res, 404, { error: `candle store not found: ${KLINES_DIR}` });
         }
+        const names = await assetNames();
         const indicators = readIndicators();
         const indicatorKey = [...indicators].sort().join(',');
         const markets = [...new Set(fs.readdirSync(KLINES_DIR).map((f) => /^(.+)_[^_]+\.csv$/.exec(f)?.[1]).filter(Boolean))].sort();
@@ -148,7 +182,7 @@ function mount(middlewares) {
         for (const market of markets) {
           for (const interval of REPORT_INTERVALS) {
             const row = reportRow(market, interval, indicators, indicatorKey);
-            if (row) rows.push(row);
+            if (row) rows.push({ ...row, name: nameOf(names, market) });   // name added outside the cache: it can change independently of the candles
           }
         }
         json(res, 200, { intervals: REPORT_INTERVALS, indicators: [...indicators], generatedAt: Date.now(), rows });

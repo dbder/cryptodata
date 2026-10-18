@@ -179,8 +179,10 @@ export default function App() {
     return map;
   }, [ownTrades]);
   const orderedMarkets = useMemo(() => orderMarkets(markets, lastTradeAt), [markets, lastTradeAt]);
+  // The filter matches the ticker or the coin name, so "grav" finds 0G-EUR · Zero Gravity.
+  const needle = filter.trim().toLowerCase();
   const visibleMarkets = orderedMarkets.filter((m) =>
-    m.market.toLowerCase().includes(filter.trim().toLowerCase()));
+    m.market.toLowerCase().includes(needle) || (m.name ?? '').toLowerCase().includes(needle));
   const marketTrades = useMemo(() => ownTrades.filter((t) => t.market === market), [ownTrades, market]);
 
   const toggle = (id) =>
@@ -226,7 +228,7 @@ export default function App() {
           />
           <select value={market} onChange={(e) => setMarket(e.target.value)}>
             {visibleMarkets.map((m) => (
-              <option key={m.market} value={m.market}>{lastTradeAt.has(m.market) ? `${OWN_ICON} ${m.market}` : m.market}</option>
+              <option key={m.market} value={m.market}>{lastTradeAt.has(m.market) ? `${OWN_ICON} ` : ''}{m.market} · {m.name}</option>
             ))}
           </select>
           {marketTrades.length > 0 && (

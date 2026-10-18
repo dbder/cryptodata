@@ -139,6 +139,7 @@ export function dutchDate(ms) {
  */
 export const COLUMNS = [
   { header: 'Symbol', key: 'symbol', kind: 'text' },
+  { header: 'Name', key: 'name', kind: 'text' },
   { header: 'EUR/USD', key: 'quoteCurrency', kind: 'center' },
   { header: 'Interval', key: 'interval', kind: 'center' },
   { header: 'Begin', key: 'begin', kind: 'center' },
