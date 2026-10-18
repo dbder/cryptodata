@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { latestRow, REPORT_INTERVALS, parseIndicators } from './src/report.js';
 
 // Candle store written by KlineHistoryImportBitvavo / CryptoAnalysisBitvavo.
 const KLINES_DIR = path.resolve(
@@ -14,6 +15,11 @@ const KLINES_DIR = path.resolve(
 const TRADES_CSV = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../output/balance-bitvavo/trades.csv'
+);
+
+// Indicator selection of the Java analysis: a file next to the application overrides the resource.
+const INDICATOR_FILES = ['../indicators', '../src/main/resources/nl/debo/cryptodata/indicators'].map((f) =>
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), f)
 );
 
 const INTERVAL_ORDER = ['1h', '2h', '4h', '6h', '8h', '12h', '1d', '2d', '1W', '1M'];
@@ -38,7 +44,11 @@ function readCandles(file) {
       closeTime: Number(closeTime),
     });
   }
-  return candles.sort((a, b) => a.openTime - b.openTime);
+  // A store file can hold a candle twice (an import appended an overlapping window); keep the
+  // newest copy and put the series in time order.
+  const byOpen = new Map();
+  for (const c of candles) byOpen.set(c.openTime, c);
+  return [...byOpen.values()].sort((a, b) => a.openTime - b.openTime);
 }
 
 /**
@@ -124,6 +134,26 @@ function mount(middlewares) {
         json(res, 200, derived ? derive(candles, derived.factor) : candles);
       });
 
+  // The report rows (what CryptoAnalysisBitvavo writes to the XLSX), computed from the store on
+  // request: every market × REPORT_INTERVALS. Rows are cached per source file until it changes, so
+  // the first call does the work and later ones are instant.
+  middlewares.use('/api/report', (req, res) => {
+        if (!fs.existsSync(KLINES_DIR)) {
+          return json(res, 404, { error: `candle store not found: ${KLINES_DIR}` });
+        }
+        const indicators = readIndicators();
+        const indicatorKey = [...indicators].sort().join(',');
+        const markets = [...new Set(fs.readdirSync(KLINES_DIR).map((f) => /^(.+)_[^_]+\.csv$/.exec(f)?.[1]).filter(Boolean))].sort();
+        const rows = [];
+        for (const market of markets) {
+          for (const interval of REPORT_INTERVALS) {
+            const row = reportRow(market, interval, indicators, indicatorKey);
+            if (row) rows.push(row);
+          }
+        }
+        json(res, 200, { intervals: REPORT_INTERVALS, indicators: [...indicators], generatedAt: Date.now(), rows });
+      });
+
   // The user's own trades (all markets), oldest first; [] when the ledger does not exist yet.
   middlewares.use('/api/trades', (req, res) => {
         if (!fs.existsSync(TRADES_CSV)) return json(res, 200, []);
@@ -139,6 +169,30 @@ function mount(middlewares) {
         trades.sort((a, b) => a.time - b.time);
         json(res, 200, trades);
       });
+}
+
+function readIndicators() {
+  const file = INDICATOR_FILES.find((f) => fs.existsSync(f));
+  return parseIndicators(file ? fs.readFileSync(file, 'utf8') : '');
+}
+
+// "market|interval" → { mtimeMs, indicatorKey, row } so a report request only recomputes what changed.
+const reportCache = new Map();
+
+/** The report row of one market/interval, or null when the store has no (or not enough) candles for it. */
+function reportRow(market, interval, indicators, indicatorKey) {
+  const derived = DERIVED[interval];
+  const file = path.join(KLINES_DIR, `${market}_${derived?.base ?? interval}.csv`);
+  if (!fs.existsSync(file)) return null;
+  const mtimeMs = fs.statSync(file).mtimeMs;
+  const key = `${market}|${interval}`;
+  const hit = reportCache.get(key);
+  if (hit && hit.mtimeMs === mtimeMs && hit.indicatorKey === indicatorKey) return hit.row;
+  const base = readCandles(file);
+  const candles = derived ? derive(base, derived.factor) : base;
+  const row = latestRow(market, interval, candles, indicators);
+  reportCache.set(key, { mtimeMs, indicatorKey, row });
+  return row;
 }
 
 export default defineConfig({

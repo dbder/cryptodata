@@ -61,6 +61,17 @@ Simulation rules live in `src/trades.js`; € result of a trade =
 warmup conventions); on the same 199-candle window it reproduces the values in
 the `data-bitvavo-local*.csv` reports exactly.
 
+## Table view
+
+The `chart` / `table` switch at the top right swaps the chart for the report: the rows
+`CryptoAnalysisBitvavo` writes to `output/data-bitvavo-local<date>.xlsx`, computed live from the
+candle store by the dev server (`/api/report`, same 199-candle window, indicators and
+`indicators` selection as the Java run, see `src/report.js`). Same columns, number formats and
+red/green cells as the sheet; sorted on Score ascending by default (buys on top). Every header has
+an Excel-like filter menu (⏷): sort, a searchable checklist of the column's values and, for
+numbers, a min/max range. Click a coin to open it, on that row's interval, in the chart view.
+`?view=table` in the URL opens the table directly.
+
 The dev server exposes the CSVs as JSON via `/api/markets`,
-`/api/klines?market=…&interval=…` and `/api/trades` (see `vite.config.js`); no other backend is
-needed. Refresh candles with `KlineHistoryImportBitvavo` and reload the page.
+`/api/klines?market=…&interval=…`, `/api/report` and `/api/trades` (see `vite.config.js`); no other
+backend is needed. Refresh candles with `KlineHistoryImportBitvavo` and reload the page.

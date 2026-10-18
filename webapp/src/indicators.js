@@ -158,3 +158,42 @@ export function computeAll(candles) {
   const bb = bollingerBands(closes, 20, 2);
   return { closes, rsi: rsiS, stochRsi: stoch, k, d, macd, signal, hist, bbUpper: bb.upper, bbMiddle: bb.middle, bbLower: bb.lower };
 }
+
+/** (close − SMA(period)) / SMA(period): how far price sits from its average (port of maDistanceRatio). */
+export function maDistanceRatio(prices, smaPeriod = 50) {
+  const avg = sma(prices, smaPeriod);
+  return prices.map((p, i) => (Number.isNaN(avg[i]) || avg[i] === 0 ? NaN : (p - avg[i]) / avg[i]));
+}
+
+/** MACD histogram divided by price: dimensionless momentum, comparable across coins (port of scaledMacdHistogram). */
+export function scaledMacdHistogram(macd, signal, prices) {
+  return prices.map((p, i) =>
+    Number.isNaN(macd[i]) || Number.isNaN(signal[i]) || p === 0 ? NaN : (macd[i] - signal[i]) / p
+  );
+}
+
+/**
+ * Port of ZScoreNormalizer: each value divided by the standard deviation of its trailing window,
+ * squashed with a logistic curve to 0..1 (0.5 at zero, ~0.73 at +1σ). A flat window gives 0.5;
+ * a window with a NaN in it gives NaN.
+ */
+export function zScoreNormalize(values, window = 50) {
+  const result = nanArray(values.length);
+  for (let i = window - 1; i < values.length; i++) {
+    const current = values[i];
+    if (Number.isNaN(current)) continue;
+    let sum = 0;
+    let valid = true;
+    for (let j = i - window + 1; j <= i; j++) {
+      if (Number.isNaN(values[j])) { valid = false; break; }
+      sum += values[j];
+    }
+    if (!valid) continue;
+    const mean = sum / window;
+    let sq = 0;
+    for (let j = i - window + 1; j <= i; j++) sq += (values[j] - mean) ** 2;
+    const std = Math.sqrt(sq / window);
+    result[i] = std === 0 ? 0.5 : 1 / (1 + Math.exp(-(current / std)));
+  }
+  return result;
+}

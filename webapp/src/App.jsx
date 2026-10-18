@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Chart from './Chart.jsx';
 import AllCoinsModal from './AllCoins.jsx';
+import ReportTable from './ReportTable.jsx';
 import DateField from './DateField.jsx';
 import { computeAll } from './indicators.js';
 import { INDICATORS, DEFAULT_PARAMS, combineBuySignals } from './signals.js';
@@ -13,6 +14,7 @@ const VALID_IND = INDICATORS.map((i) => i.id);
 function fromUrl() {
   const q = new URLSearchParams(window.location.search);
   return {
+    view: q.get('view') === 'table' ? 'table' : 'chart',
     market: q.get('market') || 'BTC-EUR',
     interval: q.get('interval') || '1d',
     enabled: (q.get('ind') || '').split(',').filter((x) => VALID_IND.includes(x)),
@@ -80,6 +82,7 @@ export function orderMarkets(markets, lastTradeAt) {
 }
 
 export default function App() {
+  const [view, setView] = useState(initial.view);   // 'chart' (candles + simulation) or 'table' (the report)
   const [markets, setMarkets] = useState([]);
   const [filter, setFilter] = useState('');
   const [market, setMarket] = useState(initial.market);
@@ -113,12 +116,13 @@ export default function App() {
     const q = new URLSearchParams({ market, interval, ind: enabled.join(','), mode, exit: exitMode, stop: stopPct, target: targetPct, stopatr: stopAtr, targetatr: targetAtr, rsisell: rsiSell, rsistop: rsiStop ? '1' : '0', stake, fee: feePct, skip: skipWhileOpen ? '1' : '0', mine: showMine ? '1' : '0', vol: showVolume ? '1' : '0' });
     if (from) q.set('from', from);
     if (to) q.set('to', to);
+    if (view === 'table') q.set('view', 'table');
     q.set('rsi', params.rsiMax);
     q.set('srsi', params.stochMax);
     q.set('sma', params.smaPeriod);
     q.set('smadir', params.smaDir);
     window.history.replaceState(null, '', `?${q}`);
-  }, [market, interval, enabled, mode, exitMode, stopPct, targetPct, stopAtr, targetAtr, rsiSell, rsiStop, stake, feePct, skipWhileOpen, showMine, showVolume, from, to, params]);
+  }, [view, market, interval, enabled, mode, exitMode, stopPct, targetPct, stopAtr, targetAtr, rsiSell, rsiStop, stake, feePct, skipWhileOpen, showMine, showVolume, from, to, params]);
 
   // The user's own trades from the ledger; missing ledger → [] (a failure here is not fatal for the charts).
   useEffect(() => {
@@ -189,9 +193,20 @@ export default function App() {
   const activePreset = RANGE_PRESETS.find((p) => (p.months === null ? !from && !to : from === monthsAgo(p.months) && !to))?.label;
   const inRange = sim.lastIndex - sim.firstIndex + 1;
 
+  // A coin clicked in the report table: show it, on the row's interval, in the chart view.
+  const openInChart = (symbol, iv) => { setMarket(symbol); setTimeframe(iv); setView('chart'); };
+
   return (
     <div className="app">
       <header className="toolbar">
+        {view === 'table' ? (
+          <div className="group">
+            <label>Report</label>
+            <span className="muted" title="the rows CryptoAnalysisBitvavo writes to output/data-bitvavo-local<date>.xlsx, computed from the candle store; click a coin to open it in the chart">
+              same columns as the XLSX report · click a coin to chart it · ⏷ filters a column
+            </span>
+          </div>
+        ) : (<>
         <div className="group">
           <label>Coin</label>
           <input
@@ -254,9 +269,10 @@ export default function App() {
           <input type="checkbox" checked={showVolume} onChange={(e) => setShowVolume(e.target.checked)} />
           volume
         </label>
+        </>)}
         <div className="status">
-          {loading && <span>loading…</span>}
-          {!loading && last && (
+          {view === 'chart' && loading && <span>loading…</span>}
+          {view === 'chart' && !loading && last && (
             <span>
               {candles.length} candles{(from || to) && ` (${Math.max(0, inRange)} in range)`} · last close{' '}
               <strong>{fmt(last.close)}</strong> · {new Date(last.closeTime).toISOString().slice(0, 16).replace('T', ' ')} UTC
@@ -264,15 +280,23 @@ export default function App() {
           )}
           {error && <span className="error">{error}</span>}
         </div>
+        <div className="segmented view-switch" title="chart: candles and the trade simulation · table: the report rows">
+          <button className={view === 'chart' ? 'active' : ''} onClick={() => setView('chart')}>chart</button>
+          <button className={view === 'table' ? 'active' : ''} onClick={() => setView('table')}>table</button>
+        </div>
       </header>
 
-      <main className="chart-wrap">
-        <Chart candles={candles} series={series} buy={buy} enabled={enabled} sim={sim} ranged={Boolean(from || to)} params={params} ownTrades={showMine ? marketTrades : []} interval={interval} showVolume={showVolume} />
-      </main>
+      {view === 'table' ? (
+        <ReportTable onOpen={openInChart} />
+      ) : (
+        <main className="chart-wrap">
+          <Chart candles={candles} series={series} buy={buy} enabled={enabled} sim={sim} ranged={Boolean(from || to)} params={params} ownTrades={showMine ? marketTrades : []} interval={interval} showVolume={showVolume} />
+        </main>
+      )}
 
-      {showTrades && <TradeLog candles={candles} sim={sim} />}
+      {view === 'chart' && showTrades && <TradeLog candles={candles} sim={sim} />}
 
-      <footer className="toolbar">
+      {view === 'chart' && <footer className="toolbar">
         <div className="group">
           <label>Buy signals</label>
           {INDICATORS.map((ind) => (
@@ -366,7 +390,7 @@ export default function App() {
             ? <span>turn on an indicator to simulate buys</span>
             : <TradeSummary sim={sim} skipWhileOpen={skipWhileOpen} onToggleLog={() => setShowTrades((v) => !v)} showTrades={showTrades} />}
         </div>
-      </footer>
+      </footer>}
 
       {showAllCoins && (
         <AllCoinsModal markets={markets} interval={interval} config={config} onClose={() => setShowAllCoins(false)} />
