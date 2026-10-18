@@ -1,5 +1,5 @@
 # Indicators the analysis reports on, one per line. Comment a line out with #
-# to leave that indicator out; any combination of these six is allowed:
+# to leave that indicator out; any combination of these seven is allowed:
 #
 #   RSI        Relative Strength Index (0..100)
 #   STOCH-RSI  Stochastic RSI, the raw 0..1 value before smoothing
@@ -7,6 +7,8 @@
 #   D          %D: SMA(3) of %K
 #   MACD       MACD line, signal line, histogram and the normalized MACD stat
 #   MADR       normalized distance of the close to its SMA(50), 0..1
+#   ICHIMOKU   Ichimoku Cloud (9/26/52): Tenkan, Kijun, Span A/B, cloud
+#              position and the 0..1 Ichimoku trend stat
 #
 # Whatever is left out disappears from the console line, the CSV cells stay
 # empty, the XLSX columns are omitted and the Score averages only the chosen
@@ -18,3 +20,4 @@ K
 D
 MACD
 MADR
+ICHIMOKU

@@ -7,7 +7,7 @@ import { computeAll } from './indicators.js';
 import { INDICATORS, DEFAULT_PARAMS, combineBuySignals } from './signals.js';
 import { simulateTrades, DEFAULT_STOP_LOSS, DEFAULT_TAKE_PROFIT, DEFAULT_STOP_ATR, DEFAULT_TARGET_ATR, DEFAULT_RSI_EXIT, ATR_PERIOD, DEFAULT_STAKE_EUR, DEFAULT_FEE } from './trades.js';
 
-const EMPTY = { closes: [], rsi: [], stochRsi: [], k: [], d: [], macd: [], signal: [], hist: [], bbUpper: [], bbMiddle: [], bbLower: [] };
+const EMPTY = { closes: [], rsi: [], stochRsi: [], k: [], d: [], macd: [], signal: [], hist: [], bbUpper: [], bbMiddle: [], bbLower: [], tenkan: [], kijun: [], senkouA: [], senkouB: [] };
 const VALID_IND = INDICATORS.map((i) => i.id);
 
 // Initial state from the URL, so a view can be bookmarked / reloaded.
@@ -38,6 +38,7 @@ function fromUrl() {
       stochMax: numOr(q.get('srsi'), DEFAULT_PARAMS.stochMax),
       smaPeriod: numOr(q.get('sma'), DEFAULT_PARAMS.smaPeriod),
       smaDir: q.get('smadir') === 'above' ? 'above' : 'under',
+      ichiRule: q.get('ichi') === 'tk' ? 'tk' : 'cloud',
     },
   };
 }
@@ -121,6 +122,7 @@ export default function App() {
     q.set('srsi', params.stochMax);
     q.set('sma', params.smaPeriod);
     q.set('smadir', params.smaDir);
+    q.set('ichi', params.ichiRule);
     window.history.replaceState(null, '', `?${q}`);
   }, [view, market, interval, enabled, mode, exitMode, stopPct, targetPct, stopAtr, targetAtr, rsiSell, rsiStop, stake, feePct, skipWhileOpen, showMine, showVolume, from, to, params]);
 

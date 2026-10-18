@@ -8,8 +8,8 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * Computes RSI / Stochastic RSI (with K and D smoothing) and MACD over a
- * kline series and extracts the most recent row where every selected
+ * Computes RSI / Stochastic RSI (with K and D smoothing), MACD, MADR and the
+ * Ichimoku Cloud over a kline series and extracts the most recent row where every selected
  * indicator has a value.
  *
  * <p>The {@link Indicator} selection decides what ends up in the row: an
@@ -31,15 +31,19 @@ public final class IndicatorAnalyzer {
     private final int madrSmaPeriod;
     private final SignalNormalizer madrNormalizer;
     private final SignalNormalizer macdNormalizer;
+    private final IchimokuPeriods ichimokuPeriods;
 
     /**
-     * @param indicators the indicators to report on; the rest come out as NaN
+     * @param indicators      the indicators to report on; the rest come out as NaN
+     * @param ichimokuPeriods windows and displacement of the Ichimoku Cloud,
+     *                        e.g. {@link IchimokuPeriods#standard()}
      */
     public IndicatorAnalyzer(Set<Indicator> indicators,
                              int rsiPeriod, int stochRsiPeriod, int kPeriod, int dPeriod,
                              int macdFastPeriod, int macdSlowPeriod, int macdSignalPeriod,
                              int madrSmaPeriod, SignalNormalizer madrNormalizer,
-                             SignalNormalizer macdNormalizer) {
+                             SignalNormalizer macdNormalizer,
+                             IchimokuPeriods ichimokuPeriods) {
         if (indicators.isEmpty()) {
             throw new IllegalArgumentException("Select at least one indicator");
         }
@@ -54,6 +58,7 @@ public final class IndicatorAnalyzer {
         this.madrSmaPeriod = madrSmaPeriod;
         this.madrNormalizer = madrNormalizer;
         this.macdNormalizer = macdNormalizer;
+        this.ichimokuPeriods = ichimokuPeriods;
     }
 
     /**
@@ -77,6 +82,12 @@ public final class IndicatorAnalyzer {
         var closes = closedKlines.stream()
                 .map(Kline::close)
                 .toList();
+        var highs = closedKlines.stream()
+                .map(Kline::high)
+                .toList();
+        var lows = closedKlines.stream()
+                .map(Kline::low)
+                .toList();
 
         var rsi = Indicators.rsi(closes, rsiPeriod);
         var stochRsi = Indicators.stochasticRsi(rsi, stochRsiPeriod);
@@ -87,6 +98,7 @@ public final class IndicatorAnalyzer {
         var madr = madrNormalizer.normalize(Indicators.maDistanceRatio(closes, madrSmaPeriod));
         var macdStat = macdNormalizer.normalize(
                 Indicators.scaledMacdHistogram(macd, macdSignal, closes));
+        var ichimoku = IchimokuCloud.compute(highs, lows, closes, ichimokuPeriods);
 
         boolean wantRsi = indicators.contains(Indicator.RSI);
         boolean wantStochRsi = indicators.contains(Indicator.STOCH_RSI);
@@ -94,6 +106,7 @@ public final class IndicatorAnalyzer {
         boolean wantD = indicators.contains(Indicator.D);
         boolean wantMacd = indicators.contains(Indicator.MACD);
         boolean wantMadr = indicators.contains(Indicator.MADR);
+        boolean wantIchimoku = indicators.contains(Indicator.ICHIMOKU);
 
         for (int i = closedKlines.size() - 1; i >= 0; i--) {
             // Every series is NaN-padded to the length of the closes; the
@@ -102,7 +115,8 @@ public final class IndicatorAnalyzer {
                     || (wantStochRsi && missing(stochRsi, i))
                     || (wantK && missing(k, i))
                     || (wantD && missing(d, i))
-                    || (wantMacd && (missing(macd, i) || missing(macdSignal, i)))) {
+                    || (wantMacd && (missing(macd, i) || missing(macdSignal, i)))
+                    || (wantIchimoku && !ichimoku.complete(i))) {
                 continue;
             }
 
@@ -119,6 +133,8 @@ public final class IndicatorAnalyzer {
             // flip the normalization to keep 0 = buy, 1 = sell.
             double macdStatValue = Double.isNaN(macdStat.get(i)) ? 0.5 : 1.0 - macdStat.get(i);
 
+            double close = closedKlines.get(i).close();
+
             return Optional.of(new ResultRow(
                     symbol,
                     interval,
@@ -133,7 +149,12 @@ public final class IndicatorAnalyzer {
                     wantMacd ? macdSignal.get(i) : Double.NaN,
                     wantMacd ? macd.get(i) - macdSignal.get(i) : Double.NaN,
                     wantMadr ? madrValue : Double.NaN,
-                    wantMacd ? macdStatValue : Double.NaN
+                    wantMacd ? macdStatValue : Double.NaN,
+                    wantIchimoku ? ichimoku.tenkan().get(i) : Double.NaN,
+                    wantIchimoku ? ichimoku.kijun().get(i) : Double.NaN,
+                    wantIchimoku ? ichimoku.senkouA().get(i) : Double.NaN,
+                    wantIchimoku ? ichimoku.senkouB().get(i) : Double.NaN,
+                    wantIchimoku ? ichimoku.stat(i, close) : Double.NaN
             ));
         }
 

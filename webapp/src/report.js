@@ -1,14 +1,14 @@
 // The "sheet" of the Java analysis (CryptoAnalysis → XslxPrinter), computed from the candle store:
 // one ResultRow per market and interval, with the same columns, ranges and score as the XLSX report.
 // Pure functions, used by the dev server (vite.config.js, which serves /api/report) and the table view.
-import { rsi, stochasticRsi, sma, ema, macdLine, maDistanceRatio, scaledMacdHistogram, zScoreNormalize } from './indicators.js';
+import { rsi, stochasticRsi, sma, ema, macdLine, maDistanceRatio, scaledMacdHistogram, zScoreNormalize, ichimoku, ichimokuStat, ICHIMOKU_PERIODS } from './indicators.js';
 
 /** Candles per row: CryptoAnalysis asks for 200 and the store answers with the newest 199 closed ones. */
 export const WINDOW = 199;
 /** The intervals the Bitvavo report covers (CryptoAnalysisBitvavo: exchange intervals plus the derived 2d). */
 export const REPORT_INTERVALS = ['1d', '2d', '1W', '1M'];
 /** Indicator names as the `indicators` resource spells them. */
-export const ALL_INDICATORS = ['RSI', 'STOCH-RSI', 'K', 'D', 'MACD', 'MADR'];
+export const ALL_INDICATORS = ['RSI', 'STOCH-RSI', 'K', 'D', 'MACD', 'MADR', 'ICHIMOKU'];
 
 // Same parameters as CryptoAnalysis.
 const RSI_PERIOD = 14, STOCH_RSI_PERIOD = 14, K_PERIOD = 3, D_PERIOD = 3;
@@ -23,6 +23,8 @@ export function latestRow(symbol, interval, candles, indicators, now = Date.now(
   const closed = candles.filter((c) => c.closeTime <= now).slice(-WINDOW);
   if (!closed.length) return null;
   const closes = closed.map((c) => c.close);
+  const highs = closed.map((c) => c.high);
+  const lows = closed.map((c) => c.low);
   const rsiS = rsi(closes, RSI_PERIOD);
   const stoch = stochasticRsi(rsiS, STOCH_RSI_PERIOD);
   const k = sma(stoch, K_PERIOD);
@@ -31,13 +33,16 @@ export function latestRow(symbol, interval, candles, indicators, now = Date.now(
   const signal = ema(macd, MACD_SIGNAL);
   const madr = zScoreNormalize(maDistanceRatio(closes, MADR_SMA), NORMALIZER_WINDOW);
   const macdStat = zScoreNormalize(scaledMacdHistogram(macd, signal, closes), NORMALIZER_WINDOW);
+  const cloud = ichimoku(highs, lows, closes, ICHIMOKU_PERIODS);
+  const ichiStat = ichimokuStat(cloud, closes);
 
   const want = (name) => indicators.has(name);
   const missing = (s, i) => i >= s.length || Number.isNaN(s[i]);
   for (let i = closed.length - 1; i >= 0; i--) {
     if ((want('RSI') && missing(rsiS, i)) || (want('STOCH-RSI') && missing(stoch, i))
       || (want('K') && missing(k, i)) || (want('D') && missing(d, i))
-      || (want('MACD') && (missing(macd, i) || missing(signal, i)))) continue;
+      || (want('MACD') && (missing(macd, i) || missing(signal, i)))
+      || (want('ICHIMOKU') && missing(ichiStat, i))) continue;
     // The normalized stats need a long warmup; fall back to neutral instead of dropping the row.
     const madrValue = Number.isNaN(madr[i]) ? 0.5 : madr[i];
     // A positive histogram is bullish, so flip the normalization to keep 0 = buy, 1 = sell.
@@ -56,6 +61,11 @@ export function latestRow(symbol, interval, candles, indicators, now = Date.now(
       macdHistogram: want('MACD') ? macd[i] - signal[i] : NaN,
       madr: want('MADR') ? madrValue : NaN,
       macdStat: want('MACD') ? macdStatValue : NaN,
+      tenkan: want('ICHIMOKU') ? cloud.tenkan[i] : NaN,
+      kijun: want('ICHIMOKU') ? cloud.kijun[i] : NaN,
+      senkouA: want('ICHIMOKU') ? cloud.senkouA[i] : NaN,
+      senkouB: want('ICHIMOKU') ? cloud.senkouB[i] : NaN,
+      ichimokuStat: want('ICHIMOKU') ? ichiStat[i] : NaN,
     });
   }
   return null;
@@ -63,7 +73,7 @@ export function latestRow(symbol, interval, candles, indicators, now = Date.now(
 
 /** Adds the computed columns of ResultRow: quote currency, the range buckets and the score. */
 function withDerived(r) {
-  const stats = [r.rsi / 100, r.stochRsi, r.k, r.d, r.madr, r.macdStat].filter((v) => !Number.isNaN(v));
+  const stats = [r.rsi / 100, r.stochRsi, r.k, r.d, r.madr, r.macdStat, r.ichimokuStat].filter((v) => !Number.isNaN(v));
   const score = stats.length ? stats.reduce((a, b) => a + b, 0) / stats.length : 0.5;
   return {
     ...r,
@@ -72,6 +82,8 @@ function withDerived(r) {
     stochRsiRange: unitRange(r.stochRsi), kRange: unitRange(r.k), dRange: unitRange(r.d),
     macdRange: signRange(r.macd), macdSignalRange: signRange(r.macdSignal), macdHistogramRange: signRange(r.macdHistogram),
     madrRange: unitRange(r.madr), macdStatRange: unitRange(r.macdStat),
+    tenkanKijunRange: tenkanKijunRange(r.tenkan, r.kijun), cloudRange: cloudRange(r.close, r.senkouA, r.senkouB),
+    ichimokuStatRange: unitRange(r.ichimokuStat),
     score, scoreRange: unitRange(score),
   };
 }
@@ -97,6 +109,18 @@ function unitRange(v) {
 function signRange(v) {
   if (Number.isNaN(v)) return '';
   return v > 0 ? 'Positive' : v < 0 ? 'Negative' : 'Zero';
+}
+/** Tenkan-sen relative to Kijun-sen (ResultRow.tenkanKijunRange). NaN → "". */
+function tenkanKijunRange(tenkan, kijun) {
+  if (Number.isNaN(tenkan) || Number.isNaN(kijun)) return '';
+  return tenkan > kijun ? 'Bullish' : tenkan < kijun ? 'Bearish' : 'Cross';
+}
+/** Where the close sits relative to the cloud (ResultRow.cloudRange). NaN → "". */
+function cloudRange(close, senkouA, senkouB) {
+  if (Number.isNaN(senkouA) || Number.isNaN(senkouB)) return '';
+  if (close > Math.max(senkouA, senkouB)) return 'Above cloud';
+  if (close < Math.min(senkouA, senkouB)) return 'Below cloud';
+  return 'In cloud';
 }
 
 // Port of DutchDate.compact: "za 9 aug '26" in UTC (CLDR nl abbreviations as JDK 25 renders them).
@@ -138,6 +162,14 @@ export const COLUMNS = [
   { header: 'MADR Range', key: 'madrRange', kind: 'center', gate: 'MADR' },
   { header: 'MACD Stat', key: 'macdStat', kind: 'dec4', gate: 'MACD', band: [0.8, 0.2] },
   { header: 'MACD Stat Range', key: 'macdStatRange', kind: 'center', gate: 'MACD' },
+  { header: 'Tenkan', key: 'tenkan', kind: 'dec4', gate: 'ICHIMOKU' },
+  { header: 'Kijun', key: 'kijun', kind: 'dec4', gate: 'ICHIMOKU' },
+  { header: 'Tenkan/Kijun', key: 'tenkanKijunRange', kind: 'center', gate: 'ICHIMOKU' },
+  { header: 'Span A', key: 'senkouA', kind: 'dec4', gate: 'ICHIMOKU' },
+  { header: 'Span B', key: 'senkouB', kind: 'dec4', gate: 'ICHIMOKU' },
+  { header: 'Cloud', key: 'cloudRange', kind: 'center', gate: 'ICHIMOKU' },
+  { header: 'Ichimoku Stat', key: 'ichimokuStat', kind: 'dec4', gate: 'ICHIMOKU', band: [0.8, 0.2] },
+  { header: 'Ichimoku Stat Range', key: 'ichimokuStatRange', kind: 'center', gate: 'ICHIMOKU' },
   { header: 'Score', key: 'score', kind: 'dec4', band: [0.7, 0.3] },
   { header: 'Score Range', key: 'scoreRange', kind: 'center' },
 ];
@@ -183,7 +215,7 @@ export function highlight(col, value) {
 
 /**
  * Parses the `indicators` resource (one name per line, `#` comments) into a Set; an empty or
- * invalid selection falls back to all six so the table never comes up blank.
+ * invalid selection falls back to all seven so the table never comes up blank.
  */
 export function parseIndicators(text) {
   const names = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));

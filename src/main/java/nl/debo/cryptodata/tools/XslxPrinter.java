@@ -103,7 +103,7 @@ public final class XslxPrinter {
     }
 
     // RSI is 0..100: overbought (>=70) red, oversold (<=30) green. The 0..1
-    // stats (StochRSI, MADR, MACD stat) flag >=0.8 / <=0.2. The score
+    // stats (StochRSI, MADR, MACD stat, Ichimoku stat) flag >=0.8 / <=0.2. The score
     // averages several stats, so extremes are diluted: flag confluence at
     // >=0.7 (sell) and <=0.3 (buy) instead.
     private static final List<Column> COLUMNS = List.of(
@@ -131,6 +131,14 @@ public final class XslxPrinter {
             Column.center("MADR Range", 12, Indicator.MADR, ResultRow::madrRange),
             Column.number("MACD Stat", 11, Kind.FOUR_DEC, Indicator.MACD, ResultRow::macdStat, Highlight.band(0.8, 0.2)),
             Column.center("MACD Stat Range", 15, Indicator.MACD, ResultRow::macdStatRange),
+            Column.number("Tenkan", 12, Kind.FOUR_DEC, Indicator.ICHIMOKU, ResultRow::tenkan, null),
+            Column.number("Kijun", 12, Kind.FOUR_DEC, Indicator.ICHIMOKU, ResultRow::kijun, null),
+            Column.center("Tenkan/Kijun", 13, Indicator.ICHIMOKU, ResultRow::tenkanKijunRange),
+            Column.number("Span A", 12, Kind.FOUR_DEC, Indicator.ICHIMOKU, ResultRow::senkouA, null),
+            Column.number("Span B", 12, Kind.FOUR_DEC, Indicator.ICHIMOKU, ResultRow::senkouB, null),
+            Column.center("Cloud", 13, Indicator.ICHIMOKU, ResultRow::cloudRange),
+            Column.number("Ichimoku Stat", 14, Kind.FOUR_DEC, Indicator.ICHIMOKU, ResultRow::ichimokuStat, Highlight.band(0.8, 0.2)),
+            Column.center("Ichimoku Stat Range", 19, Indicator.ICHIMOKU, ResultRow::ichimokuStatRange),
             Column.number("Score", 10, Kind.FOUR_DEC, null, ResultRow::score, Highlight.band(0.7, 0.3)),
             Column.center("Score Range", 12, null, ResultRow::scoreRange)
     );

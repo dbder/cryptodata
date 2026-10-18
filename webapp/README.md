@@ -20,8 +20,12 @@ npm run dev      # opens http://localhost:5173
   The store only holds closed candles, so a trade newer than the store (today's, or since the
   last import) gets a **grey pending candle** in its own time slot, built from the trade
   prices; it disappears once the real candle is imported.
-- **RSI / S-RSI / MACD** buttons — each independently toggles an indicator pane
-  under the candles and its buy rule. Candles at a buy signal turn **gold**.
+- **RSI / S-RSI / MACD / BB / ICHI / SMA** buttons — each independently toggles an indicator
+  (a pane under the candles, or lines on the price chart for BB, ICHI and SMA) and its buy rule.
+  Candles at a buy signal turn **gold**. Hovering ICHI switches its rule between `cloud` (close
+  breaks out above the Ichimoku cloud) and `tk` (Tenkan crosses above Kijun); the chart shows
+  Tenkan (blue), Kijun (orange) and the cloud edges Span A (green) / Span B (red), already shifted
+  to the candle they apply to.
 - **Golden when** — `all fire` (every enabled indicator fires on the same
   candle) or `any fires`.
 - **Trade simulation** — every buy signal opens a trade at that candle's close
@@ -44,7 +48,7 @@ npm run dev      # opens http://localhost:5173
   group; moves and excluded groups are remembered in the browser (localStorage), `reset`
   undoes the moves.
 - The selection lives in the URL (`?market=BTC-EUR&interval=1d&ind=rsi,macd&mode=any&stop=8&target=25&stake=1000&fee=0.25&skip=1`),
-  so a view can be bookmarked or reloaded.
+  so a view can be bookmarked or reloaded (`ichi=cloud|tk` picks the Ichimoku rule).
 
 ## Buy rules (`src/signals.js`)
 
@@ -53,6 +57,9 @@ npm run dev      # opens http://localhost:5173
 | RSI | RSI(14) ≤ 30 |
 | S-RSI | %K crosses above %D with %K ≤ 0.2 (StochRSI 14/3/3) |
 | MACD | MACD line crosses above the signal line (histogram ≤ 0 → > 0), 12/26/9 |
+| BB | close at or below the lower Bollinger band (20, 2σ) |
+| ICHI | `cloud`: previous close at or below the cloud top, this close above it; `tk`: Tenkan-sen (9) crosses above Kijun-sen (26). Cloud = Span A/B (9/26/52) displaced 26 |
+| SMA | `under`: close below SMA(period); `above`: close over it (trend filter) |
 
 Simulation rules live in `src/trades.js`; € result of a trade =
 `stake × (1 − fee) × exit/entry × (1 − fee) − stake`.

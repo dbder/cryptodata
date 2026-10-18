@@ -27,13 +27,19 @@ public record ResultRow(
         double macdSignal,
         double macdHistogram,
         double madr,
-        double macdStat
+        double macdStat,
+        double tenkan,
+        double kijun,
+        double senkouA,
+        double senkouB,
+        double ichimokuStat
 ) {
 
     /**
      * Whether this row carries a value for {@code indicator}; false when the
      * indicator was left out of the run. {@link Indicator#MACD} counts as
-     * present when the MACD line is.
+     * present when the MACD line is, {@link Indicator#ICHIMOKU} when the
+     * Tenkan-sen is.
      */
     public boolean has(Indicator indicator) {
         return !Double.isNaN(switch (indicator) {
@@ -43,6 +49,7 @@ public record ResultRow(
             case D -> d;
             case MACD -> macd;
             case MADR -> madr;
+            case ICHIMOKU -> tenkan;
         });
     }
 
@@ -109,9 +116,45 @@ public record ResultRow(
     }
 
     /**
+     * Where the close sits relative to the Ichimoku cloud:
+     * {@code Above cloud} (bullish), {@code Below cloud} (bearish) or
+     * {@code In cloud} (no trend).
+     */
+    public String cloudRange() {
+        double top = Math.max(senkouA, senkouB);
+        double bottom = Math.min(senkouA, senkouB);
+        if (close > top) {
+            return "Above cloud";
+        }
+        if (close < bottom) {
+            return "Below cloud";
+        }
+        return "In cloud";
+    }
+
+    /** Tenkan-sen relative to Kijun-sen: {@code Bullish} (above), {@code Bearish} (below) or {@code Cross}. */
+    public String tenkanKijunRange() {
+        if (tenkan > kijun) {
+            return "Bullish";
+        }
+        if (tenkan < kijun) {
+            return "Bearish";
+        }
+        return "Cross";
+    }
+
+    /**
+     * Ichimoku trend stat bucketed in steps of 0.2 (0 = every cloud
+     * reading bullish / buy, 1 = every reading bearish / sell).
+     */
+    public String ichimokuStatRange() {
+        return unitRange(ichimokuStat);
+    }
+
+    /**
      * Combined 0..1 buy/sell score: the average of every 0..1-scaled
      * statistic present in the row (RSI/100, StochRSI, K, D, MADR, MACD
-     * stat), all oriented the same way. 0 = every indicator says buy,
+     * stat, Ichimoku stat), all oriented the same way. 0 = every indicator says buy,
      * 1 = every indicator says sell, 0.5 = neutral or mixed. Only selected
      * indicators take part (the others are NaN), so a run on RSI and MADR
      * scores the average of RSI/100 and MADR; with nothing scorable selected
@@ -120,7 +163,7 @@ public record ResultRow(
     public double score() {
         double sum = 0;
         int count = 0;
-        for (double stat : new double[] {rsi / 100.0, stochRsi, k, d, madr, macdStat}) {
+        for (double stat : new double[] {rsi / 100.0, stochRsi, k, d, madr, macdStat, ichimokuStat}) {
             if (!Double.isNaN(stat)) {
                 sum += stat;
                 count++;

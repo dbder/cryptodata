@@ -18,7 +18,9 @@ import java.util.stream.Collectors;
  * spreadsheet and the combined score.
  *
  * <p>{@link #MACD} stands for the whole MACD family: MACD line, signal
- * line, histogram and the normalized MACD stat.</p>
+ * line, histogram and the normalized MACD stat; {@link #ICHIMOKU} for the
+ * whole Ichimoku Cloud: Tenkan-sen, Kijun-sen, Senkou Span A and B and the
+ * normalized Ichimoku stat.</p>
  */
 public enum Indicator {
     RSI("RSI"),
@@ -26,7 +28,8 @@ public enum Indicator {
     K("K"),
     D("D"),
     MACD("MACD"),
-    MADR("MADR");
+    MADR("MADR"),
+    ICHIMOKU("ICHIMOKU");
 
     private final String label;
 

@@ -28,6 +28,10 @@ export const COLORS = {
   pending: '#8b98aa',   // synthetic candle for a trade newer than the candle store (no closed candle yet)
   bb: '#7e8ea3',        // Bollinger bands, muted so the candles stay readable
   trend: '#c9b458',     // SMA trend filter line, darker than the gold buy candles
+  tenkan: '#4fa3ff',    // Ichimoku: conversion line (fast)
+  kijun: '#ff8a65',     // Ichimoku: base line (slow)
+  spanA: '#26a69a',     // Ichimoku: cloud edge A (green when above B)
+  spanB: '#ef5350',     // Ichimoku: cloud edge B
 };
 
 const toTime = (ms) => Math.floor(ms / 1000);
@@ -335,7 +339,7 @@ export default function Chart({ candles, series, buy, enabled, sim, ranged = fal
     chart.timeScale().setVisibleLogicalRange({ from: ranged ? 0 : Math.max(0, n - 150), to: n + 3 });
   }, [view, tail, ranged]);
 
-  // Indicator panes follow the toggles. Bollinger bands overlay the price pane instead of getting their own.
+  // Indicator panes follow the toggles. Bollinger bands and the Ichimoku lines overlay the price pane instead of getting their own.
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || view.length === 0) return;
@@ -350,6 +354,22 @@ export default function Chart({ candles, series, buy, enabled, sim, ranged = fal
         band(viewSeries.bbUpper, 0, 'BB upper'),
         band(viewSeries.bbMiddle, 2, 'BB mid'),
         band(viewSeries.bbLower, 0, 'BB lower'),
+      );
+    }
+    if (enabled.includes('ichi')) {
+      // The cloud's edges and the two lines overlay the price pane; lightweight-charts has no
+      // fill between two series, so the cloud is the band between the Span A and Span B lines.
+      const line = (values, color, title, width = 1, style = 0) => {
+        const s = chart.addSeries(LineSeries,
+          { color, lineWidth: width, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, title }, 0);
+        s.setData(pointsOf(view, values));
+        return s;
+      };
+      paneSeriesRef.current.push(
+        line(viewSeries.senkouA, COLORS.spanA + 'aa', 'Span A', 1, 2),
+        line(viewSeries.senkouB, COLORS.spanB + 'aa', 'Span B', 1, 2),
+        line(viewSeries.tenkan, COLORS.tenkan, 'Tenkan 9', 1),
+        line(viewSeries.kijun, COLORS.kijun, 'Kijun 26', 2),
       );
     }
     if (enabled.includes('sma')) {

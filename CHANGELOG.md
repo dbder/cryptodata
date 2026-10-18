@@ -2,6 +2,12 @@
 
 Hier houden we bij wat er verandert in het project.
 
+## [19] - 2026-10-18
+
+### Nieuw
+- Nieuwe indicator **Ichimoku Cloud** in de analyse: kies `ICHIMOKU` in het `indicators`-bestand (staat standaard aan). De run berekent de Tenkan-sen (middelpunt van de hoogste high en laagste low over 9 candles), de Kijun-sen (idem over 26), Senkou Span A (gemiddelde van beide) en Senkou Span B (middelpunt over 52), waarbij Span A en B zoals op een grafiek 26 candles vooruit geschoven zijn: de rij toont dus de wolk die onder of boven de huidige candle staat (nieuwe records `IchimokuCloud` en `IchimokuPeriods`, bouwsteen `Indicators.midpoint`; eerste complete wolk na 78 candles). Daarnaast komt er een **Ichimoku-stat** van 0 tot 1 in dezelfde richting als de andere stats (0 = koop, 1 = verkoop): vier klassieke aflezingen tellen elk bullish (1), bearish (0) of neutraal (0,5) — slot boven/onder/in de wolk, Tenkan boven of onder Kijun, Span A boven of onder Span B (groene of rode wolk), slot boven of onder het slot van 26 candles terug (Chikou) — en de stat is één min het gemiddelde. Het is een trendstat: 0 betekent "alles wijst omhoog", niet "goedkoop" zoals bij RSI of MADR. De stat telt mee in de Score. Console toont Tenkan, Kijun, Span A, Span B, de wolkpositie en de stat; het XLSX krijgt acht kolommen (Tenkan, Kijun, Tenkan/Kijun = Bullish/Bearish/Cross, Span A, Span B, Cloud = Above/In/Below cloud, Ichimoku Stat met rood ≥ 0,8 en groen ≤ 0,2, en zijn Range); de CSV krijgt vijf kolommen achteraan (`tenkan,kijun,senkouA,senkouB,ichimokuStat`), oude bestanden lezen nog gewoon in. Uitleg in `ichimoku.md`; `analysis-pipeline.md` is bijgewerkt.
+- De webapp kent Ichimoku ook. Grafiek: knop **ICHI** onder de candles tekent Tenkan (blauw), Kijun (oranje) en de wolkranden Span A (groen) en Span B (rood) op de koersgrafiek, al verschoven naar de candle waar ze bij horen; het koopsignaal is instelbaar via het hover-menu — `cloud` (het slot breekt uit boven de wolk: vorig slot op of onder de bovenrand, dit slot erboven) of `tk` (Tenkan kruist Kijun omhoog) — en staat als `ichi=cloud|tk` in de URL. Werkt samen met "all fire"/"any fires", de simulatie en "Σ all coins" zoals elke andere knop. Tabel: dezelfde acht Ichimoku-kolommen als het XLSX, met dezelfde rood/groen-cellen, en de Score rekent de stat mee; `webapp/src/indicators.js` en `report.js` zijn de port van de Java-berekening en geven op dezelfde candles exact dezelfde getallen (gecontroleerd op BTC-EUR 1d).
+
 ## [18] - 2026-10-18
 
 ### Nieuw

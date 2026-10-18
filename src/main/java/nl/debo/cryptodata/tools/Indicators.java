@@ -398,6 +398,38 @@ public final class Indicators {
         return result;
     }
 
+    /**
+     * Midpoint of the highest high and the lowest low over the trailing
+     * window: {@code (max(high) + min(low)) / 2}. The building block of every
+     * Ichimoku line (see {@link IchimokuCloud}). NaN-padded before the first
+     * full window.
+     */
+    public static List<Double> midpoint(
+            List<Double> highs,
+            List<Double> lows,
+            int period
+    ) {
+
+        var result = new ArrayList<Double>(
+                Collections.nCopies(highs.size(), Double.NaN)
+        );
+
+        for (int i = period - 1; i < highs.size(); i++) {
+
+            double highest = Double.NEGATIVE_INFINITY;
+            double lowest = Double.POSITIVE_INFINITY;
+
+            for (int j = i - period + 1; j <= i; j++) {
+                highest = Math.max(highest, highs.get(j));
+                lowest = Math.min(lowest, lows.get(j));
+            }
+
+            result.set(i, (highest + lowest) / 2);
+        }
+
+        return result;
+    }
+
     public static List<Double> sma(
             List<Double> values,
             int period

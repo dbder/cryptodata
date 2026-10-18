@@ -18,7 +18,8 @@ import java.util.concurrent.Executors;
 /**
  * Exchange-independent analysis pipeline: fetches klines for every
  * symbol/interval combination from a {@link KlineSource}, computes the
- * selected {@link Indicator}s (RSI / Stochastic RSI / K / D / MACD / MADR)
+ * selected {@link Indicator}s (RSI / Stochastic RSI / K / D / MACD / MADR /
+ * Ichimoku Cloud)
  * and writes the results as CSV and XLSX reports.
  *
  * <p>Everything exchange-specific comes in through the constructor: the
@@ -40,6 +41,7 @@ public final class CryptoAnalysis {
     private static final int MACD_SLOW_PERIOD = 26;
     private static final int MACD_SIGNAL_PERIOD = 9;
     private static final int MADR_SMA_PERIOD = 50;
+    private static final IchimokuPeriods ICHIMOKU_PERIODS = IchimokuPeriods.standard();
     private static final int NORMALIZER_WINDOW = 50;
     private static final int KLINE_LIMIT = 200;
 
@@ -119,7 +121,7 @@ public final class CryptoAnalysis {
         var normalizer = new ZScoreNormalizer(NORMALIZER_WINDOW);
         var analyzer = new IndicatorAnalyzer(indicators, RSI_PERIOD, STOCH_RSI_PERIOD, K_PERIOD, D_PERIOD,
                 MACD_FAST_PERIOD, MACD_SLOW_PERIOD, MACD_SIGNAL_PERIOD,
-                MADR_SMA_PERIOD, normalizer, normalizer);
+                MADR_SMA_PERIOD, normalizer, normalizer, ICHIMOKU_PERIODS);
 
         Path appDir = FileUtil.applicationDir();
         List<String> symbols = FileUtil.readLinesWithFallback(
@@ -245,6 +247,10 @@ public final class CryptoAnalysis {
         }
         if (row.has(Indicator.MACD)) {
             line.append(String.format(" | MACDstat: %.4f", row.macdStat()));
+        }
+        if (row.has(Indicator.ICHIMOKU)) {
+            line.append(String.format(" | Tenkan: %.4f | Kijun: %.4f | SpanA: %.4f | SpanB: %.4f | %s | ICHIstat: %.4f",
+                    row.tenkan(), row.kijun(), row.senkouA(), row.senkouB(), row.cloudRange(), row.ichimokuStat()));
         }
         System.out.println(line);
     }

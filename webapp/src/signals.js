@@ -7,7 +7,7 @@ export const STOCH_OVERSOLD = 0.2;  // default Stoch RSI trigger (0–1)
 export const TREND_SMA_PERIOD = 200;
 
 /** Tunable trigger levels; the defaults above apply when a key is missing. */
-export const DEFAULT_PARAMS = { rsiMax: RSI_OVERSOLD, stochMax: STOCH_OVERSOLD, smaPeriod: TREND_SMA_PERIOD, smaDir: 'under' };
+export const DEFAULT_PARAMS = { rsiMax: RSI_OVERSOLD, stochMax: STOCH_OVERSOLD, smaPeriod: TREND_SMA_PERIOD, smaDir: 'under', ichiRule: 'cloud' };
 
 /** RSI: candle closes with RSI at or below the trigger line. */
 export function rsiBuy({ rsi }, { rsiMax = RSI_OVERSOLD } = {}) {
@@ -49,6 +49,26 @@ export function macdBuy({ hist }) {
   });
 }
 
+/**
+ * Ichimoku, rule per `ichiRule`: 'cloud' — the close breaks out above the cloud (previous close at or
+ * below the cloud top, this one above it); 'tk' — Tenkan-sen crosses above Kijun-sen (a "TK cross").
+ * Lines are drawn on the price chart (9/26/52, displaced 26).
+ */
+export function ichimokuBuy({ closes, tenkan, kijun, senkouA, senkouB }, { ichiRule = 'cloud' } = {}) {
+  return closes.map((c, i) => {
+    if (i === 0) return false;
+    if (ichiRule === 'tk') {
+      const t0 = tenkan[i - 1], k0 = kijun[i - 1], t1 = tenkan[i], k1 = kijun[i];
+      if ([t0, k0, t1, k1].some(Number.isNaN)) return false;
+      return t0 <= k0 && t1 > k1;
+    }
+    const top0 = Math.max(senkouA[i - 1], senkouB[i - 1]);
+    const top1 = Math.max(senkouA[i], senkouB[i]);
+    if (Number.isNaN(top0) || Number.isNaN(top1)) return false;
+    return closes[i - 1] <= top0 && c > top1;
+  });
+}
+
 // `param` describes the slider for the indicator's trigger level: which key in the
 // params object it sets, its range/step in the params' own unit, and how to show it.
 export const INDICATORS = [
@@ -64,6 +84,20 @@ export const INDICATORS = [
   },
   { id: 'macd', label: 'MACD', buy: macdBuy, hint: () => 'MACD line crosses above signal' },
   { id: 'bb', label: 'BB', buy: bollingerBuy, hint: () => 'close at or below the lower Bollinger band (20, 2σ); bands are drawn on the price chart' },
+  {
+    id: 'ichi', label: 'ICHI', buy: ichimokuBuy,
+    hint: (p) => (p.ichiRule === 'tk'
+      ? 'Tenkan-sen (9) crosses above Kijun-sen (26) — TK cross; the Ichimoku lines are drawn on the price chart'
+      : 'close breaks out above the Ichimoku cloud (Span A/B, 9/26/52 displaced 26); the lines are drawn on the price chart'),
+    level: (p) => p.ichiRule,
+    toggle: {
+      key: 'ichiRule',
+      options: [
+        { value: 'cloud', title: 'buy the breakout: close crosses above the cloud' },
+        { value: 'tk', title: 'buy the TK cross: Tenkan crosses above Kijun' },
+      ],
+    },
+  },
   {
     id: 'sma', label: 'SMA', buy: smaBuy,
     hint: (p) => (p.smaDir === 'above'

@@ -143,9 +143,77 @@ export function macdLine(prices, fast = 12, slow = 26) {
   );
 }
 
+/** Midpoint of the highest high and lowest low over the window (port of Indicators.midpoint): the Ichimoku building block. */
+export function midpoint(highs, lows, period) {
+  const result = nanArray(highs.length);
+  for (let i = period - 1; i < highs.length; i++) {
+    let highest = -Infinity;
+    let lowest = Infinity;
+    for (let j = i - period + 1; j <= i; j++) {
+      highest = Math.max(highest, highs[j]);
+      lowest = Math.min(lowest, lows[j]);
+    }
+    result[i] = (highest + lowest) / 2;
+  }
+  return result;
+}
+
+/** Hosoda's classic Ichimoku parameters (IchimokuPeriods.standard in Java). */
+export const ICHIMOKU_PERIODS = { tenkan: 9, kijun: 26, senkouB: 52, displacement: 26 };
+
+/** Series moved `shift` places to the right, NaN-padded at the start. */
+function shiftForward(values, shift) {
+  const result = nanArray(values.length);
+  for (let i = shift; i < values.length; i++) result[i] = values[i - shift];
+  return result;
+}
+
+/**
+ * Ichimoku Cloud (port of IchimokuCloud.compute), every line aligned to the candle it applies to:
+ * tenkan = midpoint(9), kijun = midpoint(26); senkouA = (tenkan + kijun) / 2 and senkouB = midpoint(52),
+ * both as computed `displacement` candles ago (the cloud that stands under/over candle i);
+ * chikouRef = the close `displacement` candles ago (what the Chikou Span is compared with).
+ */
+export function ichimoku(highs, lows, closes, p = ICHIMOKU_PERIODS) {
+  const tenkan = midpoint(highs, lows, p.tenkan);
+  const kijun = midpoint(highs, lows, p.kijun);
+  const senkouANow = tenkan.map((t, i) => (Number.isNaN(t) || Number.isNaN(kijun[i]) ? NaN : (t + kijun[i]) / 2));
+  return {
+    tenkan,
+    kijun,
+    senkouA: shiftForward(senkouANow, p.displacement),
+    senkouB: shiftForward(midpoint(highs, lows, p.senkouB), p.displacement),
+    chikouRef: shiftForward(closes, p.displacement),
+  };
+}
+
+/** 1 when `value` is above `other`, 0 below, 0.5 when equal. */
+const above = (value, other) => (value > other ? 1 : value < other ? 0 : 0.5);
+
+/**
+ * Ichimoku trend stat per candle (port of IchimokuCloud.stat), 0 = buy .. 1 = sell: four readings score
+ * 1 bullish / 0 bearish / 0.5 neutral — close vs cloud (inside = neutral), Tenkan vs Kijun, Span A vs
+ * Span B, close vs the close `displacement` candles ago (Chikou, skipped while unavailable) — and the
+ * stat is 1 − their average. NaN while the cloud is incomplete.
+ */
+export function ichimokuStat(cloud, closes) {
+  const { tenkan, kijun, senkouA, senkouB, chikouRef } = cloud;
+  return closes.map((close, i) => {
+    if ([tenkan[i], kijun[i], senkouA[i], senkouB[i]].some(Number.isNaN)) return NaN;
+    const top = Math.max(senkouA[i], senkouB[i]);
+    const bottom = Math.min(senkouA[i], senkouB[i]);
+    let sum = (close > top ? 1 : close < bottom ? 0 : 0.5) + above(tenkan[i], kijun[i]) + above(senkouA[i], senkouB[i]);
+    let count = 3;
+    if (!Number.isNaN(chikouRef[i])) { sum += above(close, chikouRef[i]); count++; }
+    return 1 - sum / count;
+  });
+}
+
 /** Everything the chart needs, computed once per candle series. Same parameters as CryptoAnalysis. */
 export function computeAll(candles) {
   const closes = candles.map((c) => c.close);
+  const highs = candles.map((c) => c.high);
+  const lows = candles.map((c) => c.low);
   const rsiS = rsi(closes, 14);
   const stoch = stochasticRsi(rsiS, 14);
   const k = sma(stoch, 3);
@@ -156,7 +224,11 @@ export function computeAll(candles) {
     Number.isNaN(m) || Number.isNaN(signal[i]) ? NaN : m - signal[i]
   );
   const bb = bollingerBands(closes, 20, 2);
-  return { closes, rsi: rsiS, stochRsi: stoch, k, d, macd, signal, hist, bbUpper: bb.upper, bbMiddle: bb.middle, bbLower: bb.lower };
+  const cloud = ichimoku(highs, lows, closes);
+  return {
+    closes, rsi: rsiS, stochRsi: stoch, k, d, macd, signal, hist, bbUpper: bb.upper, bbMiddle: bb.middle, bbLower: bb.lower,
+    tenkan: cloud.tenkan, kijun: cloud.kijun, senkouA: cloud.senkouA, senkouB: cloud.senkouB,
+  };
 }
 
 /** (close − SMA(period)) / SMA(period): how far price sits from its average (port of maDistanceRatio). */

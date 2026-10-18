@@ -14,7 +14,7 @@ import java.util.Locale;
 
 /**
  * Reads and writes the
- * {@code symbol,interval,begin,time,close,rsi,stochRsi,k,d,macd,macdSignal,macdHistogram,madr,macdStat}
+ * {@code symbol,interval,begin,time,close,rsi,stochRsi,k,d,macd,macdSignal,macdHistogram,madr,macdStat,tenkan,kijun,senkouA,senkouB,ichimokuStat}
  * CSV produced by {@link CryptoAnalysis}. The column layout is fixed; an
  * indicator that was left out of the run has an empty cell, which reads back
  * as {@link Double#NaN}. Older files may end with a news headline column
@@ -23,10 +23,10 @@ import java.util.Locale;
  */
 public final class CsvUtil {
 
-    public static final String HEADER = "symbol,interval,begin,time,close,rsi,stochRsi,k,d,macd,macdSignal,macdHistogram,madr,macdStat";
+    public static final String HEADER = "symbol,interval,begin,time,close,rsi,stochRsi,k,d,macd,macdSignal,macdHistogram,madr,macdStat,tenkan,kijun,senkouA,senkouB,ichimokuStat";
 
     /** Widest historical layout: the current columns plus the old news column. */
-    private static final int MAX_FIELD_COUNT = 15;
+    private static final int MAX_FIELD_COUNT = 20;
 
     private CsvUtil() {
     }
@@ -62,7 +62,12 @@ public final class CsvUtil {
                         cell(r.macdSignal()),
                         cell(r.macdHistogram()),
                         cell(r.madr()),
-                        cell(r.macdStat())
+                        cell(r.macdStat()),
+                        cell(r.tenkan()),
+                        cell(r.kijun()),
+                        cell(r.senkouA()),
+                        cell(r.senkouB()),
+                        cell(r.ichimokuStat())
                 );
                 writer.write(csvLine);
                 writer.newLine();
@@ -82,8 +87,8 @@ public final class CsvUtil {
      * is treated as a header and skipped; malformed lines are reported and skipped.
      * Empty indicator cells read back as NaN. Older files are accepted:
      * missing MACD numbers default to zero, missing madr/macdStat to the
-     * neutral 0.5, and the news column that older layouts end with is
-     * discarded.
+     * neutral 0.5, missing Ichimoku values to NaN (not part of that run),
+     * and the news column that older layouts end with is discarded.
      */
     public static List<ResultRow> readResultRows(Path csvPath) throws IOException {
         var rows = new ArrayList<ResultRow>();
@@ -112,17 +117,16 @@ public final class CsvUtil {
                 f = rest.toArray(String[]::new);
             }
 
-            // madr and macdStat, when present, are the numeric fields after
-            // macdHistogram. A non-numeric field there is the news column of
-            // an older layout; from that point on the rest of the line is
-            // news and is discarded.
-            double madr = 0.5;
-            double macdStat = 0.5;
-            if (f.length > 11 && isCell(f[11])) {
-                madr = parseCell(f[11]);
-                if (f.length > 12 && isCell(f[12])) {
-                    macdStat = parseCell(f[12]);
-                }
+            // madr, macdStat and the Ichimoku columns, when present, are the
+            // numeric fields after macdHistogram. A non-numeric field there is
+            // the news column of an older layout; from that point on the rest
+            // of the line is news and is discarded.
+            int tailCells = countCells(f, 11, 7);
+            double madr = tailCells > 0 ? parseCell(f[11]) : 0.5;
+            double macdStat = tailCells > 1 ? parseCell(f[12]) : 0.5;
+            double[] ichimoku = new double[5];
+            for (int c = 0; c < ichimoku.length; c++) {
+                ichimoku[c] = tailCells > 2 + c ? parseCell(f[13 + c]) : Double.NaN;
             }
 
             rows.add(new ResultRow(
@@ -139,11 +143,29 @@ public final class CsvUtil {
                     f.length > 9 ? parseCell(f[9]) : 0.0,
                     f.length > 10 ? parseCell(f[10]) : 0.0,
                     madr,
-                    macdStat
+                    macdStat,
+                    ichimoku[0],
+                    ichimoku[1],
+                    ichimoku[2],
+                    ichimoku[3],
+                    ichimoku[4]
             ));
         }
 
         return rows;
+    }
+
+    /**
+     * How many consecutive numeric (or empty) cells start at {@code from},
+     * at most {@code max}: the line ends or the old news column begins
+     * where the count stops.
+     */
+    private static int countCells(String[] f, int from, int max) {
+        int count = 0;
+        while (count < max && from + count < f.length && isCell(f[from + count])) {
+            count++;
+        }
+        return count;
     }
 
     /** A number, or NaN for an empty cell (indicator left out of the run). */
