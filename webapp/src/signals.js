@@ -9,30 +9,36 @@ export const TREND_SMA_PERIOD = 200;
 export const STOCH2_INTERVAL = '4h';   // default candle size of the second Stoch RSI
 
 /** Tunable trigger levels; the defaults above apply when a key is missing. */
-export const DEFAULT_PARAMS = { rsiMax: RSI_OVERSOLD, stochMax: STOCH_OVERSOLD, stochMax2: STOCH_OVERSOLD, srsi2Interval: STOCH2_INTERVAL, smaPeriod: TREND_SMA_PERIOD, smaDir: 'under', ichiRule: 'cloud' };
+export const DEFAULT_PARAMS = { rsiMax: RSI_OVERSOLD, stochMax: STOCH_OVERSOLD, srsiRule: 'cross', stochMax2: STOCH_OVERSOLD, srsi2Interval: STOCH2_INTERVAL, srsi2Rule: 'under', smaPeriod: TREND_SMA_PERIOD, smaDir: 'under', ichiRule: 'cloud' };
 
 /** RSI: candle closes with RSI at or below the trigger line. */
 export function rsiBuy({ rsi }, { rsiMax = RSI_OVERSOLD } = {}) {
   return rsi.map((v) => !Number.isNaN(v) && v <= rsiMax);
 }
 
-/** Stochastic RSI: %K crosses above %D while still at or below the trigger line. */
-export function stochRsiBuy({ k, d }, { stochMax = STOCH_OVERSOLD } = {}) {
-  return kdCross(k, d, stochMax);
+/**
+ * Stochastic RSI, rule per `srsiRule`: 'cross' — %K crosses above %D while still at or below the
+ * trigger line (one candle per upturn); 'under' — %K at or below the line (every candle while
+ * oversold, like the RSI rule), so it can serve as a filter for the other indicators in "all fire".
+ */
+export function stochRsiBuy({ k, d }, { stochMax = STOCH_OVERSOLD, srsiRule = 'cross' } = {}) {
+  return stochRule(k, d, stochMax, srsiRule);
 }
 
 /**
  * Second Stochastic RSI, computed on its own candle size (`params.srsi2Interval`) and carried onto the
- * chart candles (`k2`/`d2`, see stochRsiFrom in indicators.js). Same rule as the first: %K crosses
- * above %D at or below the trigger line — on a bigger candle size the lines only move when such a
- * candle closes, so the cross fires on the first chart candle that sees the new value.
+ * chart candles (`k2`/`d2`, see stochRsiFrom in indicators.js), rule per `srsi2Rule` as above. Its
+ * default is 'under': on a bigger candle size the lines only move when such a candle closes, so a
+ * cross would fire on a single chart candle and hardly ever on the same candle as another indicator's
+ * cross; 'under' holds for every chart candle while that candle size is oversold.
  */
-export function stochRsi2Buy({ rsi, k2, d2 }, { stochMax2 = STOCH_OVERSOLD } = {}) {
+export function stochRsi2Buy({ rsi, k2, d2 }, { stochMax2 = STOCH_OVERSOLD, srsi2Rule = 'under' } = {}) {
   if (!k2 || !d2) return rsi.map(() => false);   // its candles are not loaded (yet)
-  return kdCross(k2, d2, stochMax2);
+  return stochRule(k2, d2, stochMax2, srsi2Rule);
 }
 
-function kdCross(k, d, max) {
+function stochRule(k, d, max, rule) {
+  if (rule === 'under') return k.map((v) => !Number.isNaN(v) && v <= max);
   return k.map((_, i) => {
     if (i === 0) return false;
     const k0 = k[i - 1], d0 = d[i - 1], k1 = k[i], d1 = d[i];
@@ -40,6 +46,15 @@ function kdCross(k, d, max) {
     return k0 <= d0 && k1 > d1 && k1 <= max;
   });
 }
+
+const STOCH_RULES = (key) => ({
+  key,
+  options: [
+    { value: 'cross', title: 'buy the upturn: %K crosses above %D while at or below the level — one candle per cross' },
+    { value: 'under', title: 'buy while oversold: %K at or below the level on this candle — holds for every candle under it, so it combines with "all fire"' },
+  ],
+});
+const ruleMark = (rule) => (rule === 'under' ? '≤' : '⤴');
 
 /**
  * SMA condition, direction per `smaDir`: 'under' — close below its own SMA(period),
@@ -96,16 +111,23 @@ export const INDICATORS = [
   },
   {
     id: 'srsi', label: 'S-RSI', buy: stochRsiBuy,
-    hint: (p) => `%K crosses above %D, K ≤ ${fmtStoch(p.stochMax)}`,
+    hint: (p) => (p.srsiRule === 'under'
+      ? `Stoch RSI %K ≤ ${fmtStoch(p.stochMax)} (every candle while under it)`
+      : `%K crosses above %D, K ≤ ${fmtStoch(p.stochMax)}`),
+    level: (p) => `${ruleMark(p.srsiRule)}${fmtStoch(p.stochMax)}`,
     param: { key: 'stochMax', min: 0.05, max: 0.95, step: 0.01, format: fmtStoch, label: 'K at or below' },
+    toggle: STOCH_RULES('srsiRule'),
   },
   {
     id: 'srsi2', label: 'S-RSI 2', buy: stochRsi2Buy,
-    hint: (p) => `second Stoch RSI on ${p.srsi2Interval} candles: %K crosses above %D, K ≤ ${fmtStoch(p.stochMax2)} — pick its candle size in the hover menu: any number of hours, days, weeks or months`,
-    level: (p) => `${p.srsi2Interval} ${fmtStoch(p.stochMax2)}`,
+    hint: (p) => `second Stoch RSI on ${p.srsi2Interval} candles: ${p.srsi2Rule === 'under'
+      ? `%K ≤ ${fmtStoch(p.stochMax2)} (every chart candle while under it)`
+      : `%K crosses above %D, K ≤ ${fmtStoch(p.stochMax2)}`} — pick its candle size in the hover menu: any number of hours, days, weeks or months`,
+    level: (p) => `${p.srsi2Interval} ${ruleMark(p.srsi2Rule)}${fmtStoch(p.stochMax2)}`,
     param: { key: 'stochMax2', min: 0.05, max: 0.95, step: 0.01, format: fmtStoch, label: 'K at or below' },
     // A candle size: a count and a unit (`3h`, `5d`, …); the units on offer depend on the coin's store.
     interval: { key: 'srsi2Interval', label: 'candle size' },
+    toggle: STOCH_RULES('srsi2Rule'),
   },
   { id: 'macd', label: 'MACD', buy: macdBuy, hint: () => 'MACD line crosses above signal' },
   { id: 'bb', label: 'BB', buy: bollingerBuy, hint: () => 'close at or below the lower Bollinger band (20, 2σ); bands are drawn on the price chart' },

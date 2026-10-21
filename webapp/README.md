@@ -40,8 +40,13 @@ npm run dev      # opens http://localhost:5173
   size gives a step line and nothing from a still-open bigger candle leaks in; a smaller size is
   sampled at each chart candle's close. The value is only carried until the next candle of that
   size should have closed; past a gap in the store (or where that size's store ends earlier than the
-  chart's — the status line says so) the line stops. The buy rule is the same cross as S-RSI, so on
-  a bigger size it fires on the first chart candle that sees the new value. The dev server is asked
+  chart's — the status line says so) the line stops. Both S-RSI buttons have a rule switch in the
+  hover menu (`srsirule=` / `srsi2rule=` in the URL): `cross` fires on the one candle where %K
+  crosses above %D at or below the level, `under` on every candle with %K at or below it. S-RSI 2
+  defaults to `under`: on a bigger size a cross lands on a single chart candle and hardly ever on
+  the same candle as another indicator's cross, while `under` holds for every chart candle that
+  size is oversold, so "all fire" with S-RSI (cross) + S-RSI 2 (under) buys the upturn on the
+  chart's candles while the bigger size is still oversold. The dev server is asked
   for the extra candles only while the button is on; **Σ all coins** loads them per coin too, and a
   coin without that size counts as failed.
 - **Golden when** — `all fire` (every enabled indicator fires on the same
@@ -74,8 +79,8 @@ npm run dev      # opens http://localhost:5173
 | Button | Fires when |
 |---|---|
 | RSI | RSI(14) ≤ 30 |
-| S-RSI | %K crosses above %D with %K ≤ 0.2 (StochRSI 14/3/3) |
-| S-RSI 2 | same, on the candle size picked for it (StochRSI 14/3/3 on e.g. 3h or 5d candles, aligned to the chart's) |
+| S-RSI | `cross` (default): %K crosses above %D with %K ≤ 0.2 (StochRSI 14/3/3); `under`: %K ≤ 0.2 on this candle |
+| S-RSI 2 | same two rules on the candle size picked for it (StochRSI 14/3/3 on e.g. 3h or 5d candles, aligned to the chart's); default `under`, so it works as an "oversold on the bigger size" filter in "all fire" |
 | MACD | MACD line crosses above the signal line (histogram ≤ 0 → > 0), 12/26/9 |
 | BB | close at or below the lower Bollinger band (20, 2σ) |
 | ICHI | `cloud`: previous close at or below the cloud top, this close above it; `tk`: Tenkan-sen (9) crosses above Kijun-sen (26). Cloud = Span A/B (9/26/52) displaced 26 |

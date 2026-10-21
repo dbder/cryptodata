@@ -36,8 +36,10 @@ function fromUrl() {
     params: {
       rsiMax: numOr(q.get('rsi'), DEFAULT_PARAMS.rsiMax),
       stochMax: numOr(q.get('srsi'), DEFAULT_PARAMS.stochMax),
+      srsiRule: q.get('srsirule') === 'under' ? 'under' : 'cross',
       stochMax2: numOr(q.get('srsi2'), DEFAULT_PARAMS.stochMax2),
       srsi2Interval: intervalOr(q.get('srsi2iv'), DEFAULT_PARAMS.srsi2Interval),
+      srsi2Rule: q.get('srsi2rule') === 'cross' ? 'cross' : 'under',
       smaPeriod: numOr(q.get('sma'), DEFAULT_PARAMS.smaPeriod),
       smaDir: q.get('smadir') === 'above' ? 'above' : 'under',
       ichiRule: q.get('ichi') === 'tk' ? 'tk' : 'cloud',
@@ -130,8 +132,10 @@ export default function App() {
     if (view === 'table') q.set('view', 'table');
     q.set('rsi', params.rsiMax);
     q.set('srsi', params.stochMax);
+    q.set('srsirule', params.srsiRule);
     q.set('srsi2', params.stochMax2);
     q.set('srsi2iv', params.srsi2Interval);
+    q.set('srsi2rule', params.srsi2Rule);
     q.set('sma', params.smaPeriod);
     q.set('smadir', params.smaDir);
     q.set('ichi', params.ichiRule);
