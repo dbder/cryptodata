@@ -2,6 +2,11 @@
 
 Hier houden we bij wat er verandert in het project.
 
+## [20] - 2026-10-21
+
+### Nieuw
+- De webapp heeft een tweede Stochastic RSI, knop **S-RSI 2**, met een eigen candle-grootte: in het hover-menu van de knop kies je een van de intervallen van de munt (standaard `4h`, in de URL `srsi2iv=`) en een eigen koopdrempel (`srsi2=`). %K en %D worden op die candles berekend (14/3/3, zoals S-RSI) en op de candles van de grafiek gelegd: elke grafiekcandle krijgt de waarde van de laatste candle van die grootte die bij het sluiten van de grafiekcandle al **gesloten** was — een grotere candle-grootte geeft dus een traplijn zonder dat er iets uit een nog open candle in lekt, een kleinere wordt op het slot van elke grafiekcandle bemonsterd. Een waarde wordt alleen doorgetrokken tot de volgende candle van die grootte gesloten had moeten zijn: na een gat in de opslag, of waar de opslag van die grootte eerder stopt dan die van de grafiek (de statusregel meldt dat), houdt de lijn op in plaats van oud te blijven. Het koopsignaal is dezelfde kruising als bij S-RSI (%K kruist %D omhoog op of onder de drempel) en werkt samen met "all fire"/"any fires", de simulatie en "Σ all coins" (dat per munt ook de candles van die grootte ophaalt; een munt zonder die grootte telt als mislukt). De dev-server wordt alleen om de extra candles gevraagd zolang de knop aanstaat. Onder de motorkap: `alignToCandles`/`stochRsiFrom` in `webapp/src/indicators.js`, regel `stochRsi2Buy` in `signals.js`; de opties van een indicatorknop kunnen nu van de weergave afhangen (de candle-groottes van de munt).
+
 ## [19] - 2026-10-18
 
 ### Nieuw

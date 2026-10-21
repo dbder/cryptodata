@@ -3,11 +3,11 @@ import Chart from './Chart.jsx';
 import AllCoinsModal from './AllCoins.jsx';
 import ReportTable from './ReportTable.jsx';
 import DateField from './DateField.jsx';
-import { computeAll } from './indicators.js';
+import { computeAll, stochRsiFrom } from './indicators.js';
 import { INDICATORS, DEFAULT_PARAMS, combineBuySignals } from './signals.js';
 import { simulateTrades, DEFAULT_STOP_LOSS, DEFAULT_TAKE_PROFIT, DEFAULT_STOP_ATR, DEFAULT_TARGET_ATR, DEFAULT_RSI_EXIT, ATR_PERIOD, DEFAULT_STAKE_EUR, DEFAULT_FEE } from './trades.js';
 
-const EMPTY = { closes: [], rsi: [], stochRsi: [], k: [], d: [], macd: [], signal: [], hist: [], bbUpper: [], bbMiddle: [], bbLower: [], tenkan: [], kijun: [], senkouA: [], senkouB: [] };
+const EMPTY = { closes: [], rsi: [], stochRsi: [], k: [], d: [], k2: [], d2: [], macd: [], signal: [], hist: [], bbUpper: [], bbMiddle: [], bbLower: [], tenkan: [], kijun: [], senkouA: [], senkouB: [] };
 const VALID_IND = INDICATORS.map((i) => i.id);
 
 // Initial state from the URL, so a view can be bookmarked / reloaded.
@@ -36,11 +36,17 @@ function fromUrl() {
     params: {
       rsiMax: numOr(q.get('rsi'), DEFAULT_PARAMS.rsiMax),
       stochMax: numOr(q.get('srsi'), DEFAULT_PARAMS.stochMax),
+      stochMax2: numOr(q.get('srsi2'), DEFAULT_PARAMS.stochMax2),
+      srsi2Interval: intervalOr(q.get('srsi2iv'), DEFAULT_PARAMS.srsi2Interval),
       smaPeriod: numOr(q.get('sma'), DEFAULT_PARAMS.smaPeriod),
       smaDir: q.get('smadir') === 'above' ? 'above' : 'under',
       ichiRule: q.get('ichi') === 'tk' ? 'tk' : 'cloud',
     },
   };
+}
+/** A candle size like '4h', '1d', '1W' (what /api/klines accepts), else the fallback. */
+function intervalOr(v, fallback) {
+  return v && /^[0-9]+[hdWM]$/.test(v) ? v : fallback;
 }
 /** 'YYYY-MM-DD' or '' (no bound). */
 function dateOr(v) {
@@ -89,6 +95,8 @@ export default function App() {
   const [market, setMarket] = useState(initial.market);
   const [interval, setTimeframe] = useState(initial.interval);
   const [candles, setCandles] = useState([]);
+  const [alt, setAlt] = useState(null);           // candles of the second Stoch RSI's candle size: { market, interval, candles }
+  const [altError, setAltError] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [enabled, setEnabled] = useState(initial.enabled);
@@ -120,6 +128,8 @@ export default function App() {
     if (view === 'table') q.set('view', 'table');
     q.set('rsi', params.rsiMax);
     q.set('srsi', params.stochMax);
+    q.set('srsi2', params.stochMax2);
+    q.set('srsi2iv', params.srsi2Interval);
     q.set('sma', params.smaPeriod);
     q.set('smadir', params.smaDir);
     q.set('ichi', params.ichiRule);
@@ -164,7 +174,38 @@ export default function App() {
     return () => { cancelled = true; };
   }, [market, interval]);
 
-  const series = useMemo(() => (candles.length ? computeAll(candles) : EMPTY), [candles]);
+  // The second Stoch RSI runs on its own candle size: fetched when the button is on and the size
+  // differs from the chart's (the chart's own candles serve when it is the same).
+  const srsi2On = enabled.includes('srsi2');
+  const srsi2Interval = params.srsi2Interval;
+  useEffect(() => {
+    if (!market || !srsi2On || srsi2Interval === interval) { setAltError(null); return; }
+    if (alt && alt.market === market && alt.interval === srsi2Interval) return;
+    let cancelled = false;
+    fetch(`/api/klines?market=${market}&interval=${srsi2Interval}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.error) throw new Error(data.error);
+        setAlt({ market, interval: srsi2Interval, candles: data });
+        setAltError(null);
+      })
+      .catch((e) => !cancelled && setAltError(`S-RSI 2: ${friendly(e)}`));
+    return () => { cancelled = true; };
+  }, [market, interval, srsi2On, srsi2Interval]);   // eslint-disable-line react-hooks/exhaustive-deps -- `alt` is only read to skip a refetch
+  // Candles the second Stoch RSI is computed on, or null while they are not there.
+  const altCandles = srsi2Interval === interval ? candles
+    : alt && alt.market === market && alt.interval === srsi2Interval ? alt.candles : null;
+  // The store of one candle size can be older than another's: then the second Stoch RSI stops early.
+  const altEnds = altCandles && altCandles !== candles && candles.length && altCandles.length
+    && altCandles.at(-1).closeTime < candles.at(-1).closeTime - (altCandles.at(-1).closeTime - altCandles.at(-1).openTime)
+    ? altCandles.at(-1).closeTime : null;
+
+  const series = useMemo(() => {
+    if (!candles.length) return EMPTY;
+    const base = computeAll(candles);
+    return altCandles ? { ...base, ...stochRsiFrom(candles, altCandles) } : base;
+  }, [candles, altCandles]);
   const buy = useMemo(() => combineBuySignals(series, enabled, mode, params), [series, enabled, mode, params]);
   const sim = useMemo(
     () => simulateTrades(candles, buy, { exitMode, stopLoss: stopPct / 100, takeProfit: targetPct / 100, stopAtr, targetAtr, rsiExit: rsiSell, rsiStopLoss: rsiStop ? stopPct / 100 : null, rsi: series.rsi, stake, fee: feePct / 100, skipWhileOpen, from: fromMs(from), to: toMs(to) }),
@@ -283,6 +324,10 @@ export default function App() {
             </span>
           )}
           {error && <span className="error">{error}</span>}
+          {view === 'chart' && !error && altError && <span className="error">{altError}</span>}
+          {view === 'chart' && !error && !altError && altEnds && (
+            <span title="the candle store of that size ends earlier than the chart's; refresh it with KlineHistoryImportBitvavo"> · S-RSI 2: {srsi2Interval} candles end {isoDay(altEnds)}</span>
+          )}
         </div>
         <div className="segmented view-switch" title="chart: candles and the trade simulation · table: the report rows">
           <button className={view === 'chart' ? 'active' : ''} onClick={() => setView('chart')}>chart</button>
@@ -309,6 +354,7 @@ export default function App() {
               ind={ind}
               on={enabled.includes(ind.id)}
               params={params}
+              ctx={{ intervals }}
               onToggle={() => toggle(ind.id)}
               onParam={(key, v) => setParams((cur) => ({ ...cur, [key]: v }))}
             />
@@ -407,9 +453,11 @@ export default function App() {
  * Indicator toggle; hovering shows the indicator's controls: a slider for its trigger
  * level (`ind.param`) and/or a segmented switch (`ind.toggle`, e.g. the SMA direction).
  * `ind.level` overrides the little value badge on the button (defaults to the slider value).
+ * A toggle's options may be a function of `ctx` (what the view knows, e.g. the coin's candle sizes).
  */
-function IndicatorButton({ ind, on, params, onToggle, onParam }) {
+function IndicatorButton({ ind, on, params, ctx = {}, onToggle, onParam }) {
   const level = ind.level?.(params) ?? (ind.param && ind.param.format(params[ind.param.key]));
+  const toggleOptions = typeof ind.toggle?.options === 'function' ? ind.toggle.options(ctx) : ind.toggle?.options ?? [];
   const button = (
     <button className={`indicator ${on ? 'on' : ''}`} title={ind.hint(params)} onClick={onToggle}>
       {ind.label}{level && <span className="level"> {level}</span>}
@@ -421,9 +469,10 @@ function IndicatorButton({ ind, on, params, onToggle, onParam }) {
       {button}
       <span className="options">
         <span className="slider">
+          {ind.toggle && ind.toggle.label && <span className="slider-label">{ind.toggle.label} <strong>{params[ind.toggle.key]}</strong></span>}
           {ind.toggle && (
             <span className="segmented">
-              {ind.toggle.options.map((o) => (
+              {toggleOptions.map((o) => (
                 <button key={o.value} className={params[ind.toggle.key] === o.value ? 'active' : ''}
                   title={o.title} onClick={() => onParam(ind.toggle.key, o.value)}>
                   {o.value}

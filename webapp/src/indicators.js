@@ -209,15 +209,49 @@ export function ichimokuStat(cloud, closes) {
   });
 }
 
+/** Stochastic RSI (14,3,3) of a close series: the raw stochastic plus its %K and %D lines. */
+export function stochRsiLines(closes) {
+  const rsiS = rsi(closes, 14);
+  const stoch = stochasticRsi(rsiS, 14);
+  const k = sma(stoch, 3);
+  const d = sma(k, 3);
+  return { rsi: rsiS, stoch, k, d };
+}
+
+/**
+ * A series computed on `other` candles (another candle size of the same market), carried onto
+ * `candles`: candle i gets the value of the last `other` candle that closed at or before candle i
+ * closes, so nothing from a still-open bigger candle leaks in (no look-ahead); NaN before the first.
+ * A bigger candle size gives a step line (the value holds until the next one closes); a smaller one
+ * samples the value at each candle's close. The value is only carried as long as the next `other`
+ * candle could still be open: past that (a gap, or a store that ends earlier) it is NaN rather than
+ * stale. With `other === candles` it is the series itself.
+ */
+export function alignToCandles(candles, other, values) {
+  const result = nanArray(candles.length);
+  let j = -1;
+  for (let i = 0; i < candles.length; i++) {
+    while (j + 1 < other.length && other[j + 1].closeTime <= candles[i].closeTime) j++;
+    if (j >= 0 && candles[i].closeTime < nextCloseAfter(other[j])) result[i] = values[j];
+  }
+  return result;
+}
+
+/** When the candle after `c` (same size) closes, assuming no gap. */
+const nextCloseAfter = (c) => c.closeTime + (c.closeTime - c.openTime + 1);
+
+/** %K / %D of the Stochastic RSI computed on `other` candles, aligned to `candles` (see alignToCandles). */
+export function stochRsiFrom(candles, other) {
+  const { k, d } = stochRsiLines(other.map((c) => c.close));
+  return { k2: alignToCandles(candles, other, k), d2: alignToCandles(candles, other, d) };
+}
+
 /** Everything the chart needs, computed once per candle series. Same parameters as CryptoAnalysis. */
 export function computeAll(candles) {
   const closes = candles.map((c) => c.close);
   const highs = candles.map((c) => c.high);
   const lows = candles.map((c) => c.low);
-  const rsiS = rsi(closes, 14);
-  const stoch = stochasticRsi(rsiS, 14);
-  const k = sma(stoch, 3);
-  const d = sma(k, 3);
+  const { rsi: rsiS, stoch, k, d } = stochRsiLines(closes);
   const macd = macdLine(closes, 12, 26);
   const signal = ema(macd, 9);
   const hist = macd.map((m, i) =>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { computeAll } from './indicators.js';
+import { computeAll, stochRsiFrom } from './indicators.js';
 import { combineBuySignals } from './signals.js';
 import { simulateTrades } from './trades.js';
 import { CATEGORIES, categoryOf, baseOf, loadOverrides, saveOverrides } from './categories.js';
@@ -9,6 +9,18 @@ const CONCURRENCY = 6;
 // { candles, series } per "market|interval", shared across modal openings so re-opening is instant.
 // The indicator series only depend on the candles, so they are computed once and cached too.
 const cache = new Map();
+
+/** Candles + indicator series of one market/interval, from the cache or the dev server. */
+async function load(market, interval) {
+  const key = `${market}|${interval}`;
+  if (!cache.has(key)) {
+    const r = await fetch(`/api/klines?market=${market}&interval=${interval}`);
+    const candles = await r.json();
+    if (candles.error) throw new Error(candles.error);
+    cache.set(key, { candles, series: computeAll(candles) });
+  }
+  return cache.get(key);
+}
 
 const EXCLUDED_KEY = 'allCoinsExcluded';
 const ZERO = { trades: 0, wins: 0, losses: 0, open: 0, openEur: 0, eur: 0, total: 0 };
@@ -29,7 +41,7 @@ const sumRows = (rows) => rows.reduce(
  * included groups. A coin's group can be changed from its row (remembered in localStorage).
  */
 export default function AllCoinsModal({ markets, interval, config, onClose }) {
-  const [loaded, setLoaded] = useState({});   // market -> { candles, series }
+  const [loaded, setLoaded] = useState({});   // market -> { candles, series, alt } (alt: the second Stoch RSI's candles, when that button is on)
   const [failed, setFailed] = useState({});
   const [sort, setSort] = useState({ key: 'total', dir: 'desc' });
   const [overrides, setOverrides] = useState(loadOverrides);           // base asset -> category id
@@ -60,6 +72,9 @@ export default function AllCoinsModal({ markets, interval, config, onClose }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // The second Stoch RSI needs the candles of its own size for every coin as well (null: not needed).
+  const altInterval = config.enabled.includes('srsi2') ? config.params.srsi2Interval : null;
+
   // Fetch candles for every coin, a few at a time.
   const generation = useRef(0);
   useEffect(() => {
@@ -70,15 +85,10 @@ export default function AllCoinsModal({ markets, interval, config, onClose }) {
     const worker = async () => {
       while (queue.length && generation.current === gen) {
         const market = queue.shift();
-        const key = `${market}|${interval}`;
         try {
-          if (!cache.has(key)) {
-            const r = await fetch(`/api/klines?market=${market}&interval=${interval}`);
-            const candles = await r.json();
-            if (candles.error) throw new Error(candles.error);
-            cache.set(key, { candles, series: computeAll(candles) });
-          }
-          if (generation.current === gen) setLoaded((cur) => ({ ...cur, [market]: cache.get(key) }));
+          const main = await load(market, interval);
+          const alt = altInterval ? await load(market, altInterval) : null;
+          if (generation.current === gen) setLoaded((cur) => ({ ...cur, [market]: { ...main, alt } }));
         } catch (e) {
           if (generation.current === gen) setFailed((cur) => ({ ...cur, [market]: e.message }));
         }
@@ -86,12 +96,13 @@ export default function AllCoinsModal({ markets, interval, config, onClose }) {
     };
     for (let i = 0; i < CONCURRENCY; i++) worker();
     return () => { generation.current++; };
-  }, [wanted, interval]);
+  }, [wanted, interval, altInterval]);
 
   // One simulation per coin with the current configuration.
   const rows = useMemo(() => {
     const { enabled, mode, exitMode, stopPct, targetPct, stopAtr, targetAtr, rsiSell, rsiStop, stake, feePct, skipWhileOpen, from, to, params } = config;
-    return Object.entries(loaded).map(([market, { candles, series }]) => {
+    return Object.entries(loaded).map(([market, { candles, series: base, alt }]) => {
+      const series = alt ? { ...base, ...stochRsiFrom(candles, alt.candles) } : base;
       const buy = combineBuySignals(series, enabled, mode, params);
       const sim = simulateTrades(candles, buy, { exitMode, stopLoss: stopPct / 100, takeProfit: targetPct / 100, stopAtr, targetAtr, rsiExit: rsiSell, rsiStopLoss: rsiStop ? stopPct / 100 : null, rsi: series.rsi, stake, fee: feePct / 100, skipWhileOpen, from, to });
       return {
@@ -139,7 +150,7 @@ export default function AllCoinsModal({ markets, interval, config, onClose }) {
           <span className="muted">
             {config.enabled.length === 0
               ? 'no indicator enabled — turn one on to simulate buys'
-              : `${config.enabled.join(' + ')} (${config.mode}) · ${exitLabel(config)} · €${config.stake} per trade · ${config.feePct}% fee${rangeLabel(config)}`}
+              : `${config.enabled.map((id) => (id === 'srsi2' ? `srsi2 ${config.params.srsi2Interval}` : id)).join(' + ')} (${config.mode}) · ${exitLabel(config)} · €${config.stake} per trade · ${config.feePct}% fee${rangeLabel(config)}`}
           </span>
           <button className="close" onClick={onClose} aria-label="close">×</button>
         </header>

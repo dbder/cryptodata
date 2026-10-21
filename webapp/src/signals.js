@@ -6,8 +6,10 @@ export const RSI_OVERSOLD = 30;     // default RSI trigger (0–100)
 export const STOCH_OVERSOLD = 0.2;  // default Stoch RSI trigger (0–1)
 export const TREND_SMA_PERIOD = 200;
 
+export const STOCH2_INTERVAL = '4h';   // default candle size of the second Stoch RSI
+
 /** Tunable trigger levels; the defaults above apply when a key is missing. */
-export const DEFAULT_PARAMS = { rsiMax: RSI_OVERSOLD, stochMax: STOCH_OVERSOLD, smaPeriod: TREND_SMA_PERIOD, smaDir: 'under', ichiRule: 'cloud' };
+export const DEFAULT_PARAMS = { rsiMax: RSI_OVERSOLD, stochMax: STOCH_OVERSOLD, stochMax2: STOCH_OVERSOLD, srsi2Interval: STOCH2_INTERVAL, smaPeriod: TREND_SMA_PERIOD, smaDir: 'under', ichiRule: 'cloud' };
 
 /** RSI: candle closes with RSI at or below the trigger line. */
 export function rsiBuy({ rsi }, { rsiMax = RSI_OVERSOLD } = {}) {
@@ -16,11 +18,26 @@ export function rsiBuy({ rsi }, { rsiMax = RSI_OVERSOLD } = {}) {
 
 /** Stochastic RSI: %K crosses above %D while still at or below the trigger line. */
 export function stochRsiBuy({ k, d }, { stochMax = STOCH_OVERSOLD } = {}) {
+  return kdCross(k, d, stochMax);
+}
+
+/**
+ * Second Stochastic RSI, computed on its own candle size (`params.srsi2Interval`) and carried onto the
+ * chart candles (`k2`/`d2`, see stochRsiFrom in indicators.js). Same rule as the first: %K crosses
+ * above %D at or below the trigger line — on a bigger candle size the lines only move when such a
+ * candle closes, so the cross fires on the first chart candle that sees the new value.
+ */
+export function stochRsi2Buy({ rsi, k2, d2 }, { stochMax2 = STOCH_OVERSOLD } = {}) {
+  if (!k2 || !d2) return rsi.map(() => false);   // its candles are not loaded (yet)
+  return kdCross(k2, d2, stochMax2);
+}
+
+function kdCross(k, d, max) {
   return k.map((_, i) => {
     if (i === 0) return false;
     const k0 = k[i - 1], d0 = d[i - 1], k1 = k[i], d1 = d[i];
     if ([k0, d0, k1, d1].some(Number.isNaN)) return false;
-    return k0 <= d0 && k1 > d1 && k1 <= stochMax;
+    return k0 <= d0 && k1 > d1 && k1 <= max;
   });
 }
 
@@ -81,6 +98,18 @@ export const INDICATORS = [
     id: 'srsi', label: 'S-RSI', buy: stochRsiBuy,
     hint: (p) => `%K crosses above %D, K ≤ ${fmtStoch(p.stochMax)}`,
     param: { key: 'stochMax', min: 0.05, max: 0.95, step: 0.01, format: fmtStoch, label: 'K at or below' },
+  },
+  {
+    id: 'srsi2', label: 'S-RSI 2', buy: stochRsi2Buy,
+    hint: (p) => `second Stoch RSI on ${p.srsi2Interval} candles: %K crosses above %D, K ≤ ${fmtStoch(p.stochMax2)} — pick its candle size in the hover menu`,
+    level: (p) => `${p.srsi2Interval} ${fmtStoch(p.stochMax2)}`,
+    param: { key: 'stochMax2', min: 0.05, max: 0.95, step: 0.01, format: fmtStoch, label: 'K at or below' },
+    // The candle sizes on offer depend on the coin, so the options come from the view (`ctx.intervals`).
+    toggle: {
+      key: 'srsi2Interval',
+      label: 'candle size',
+      options: ({ intervals = [] }) => intervals.map((iv) => ({ value: iv, title: `Stoch RSI on ${iv} candles` })),
+    },
   },
   { id: 'macd', label: 'MACD', buy: macdBuy, hint: () => 'MACD line crosses above signal' },
   { id: 'bb', label: 'BB', buy: bollingerBuy, hint: () => 'close at or below the lower Bollinger band (20, 2σ); bands are drawn on the price chart' },

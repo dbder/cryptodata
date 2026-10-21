@@ -23,12 +23,23 @@ npm run dev      # opens http://localhost:5173
   The store only holds closed candles, so a trade newer than the store (today's, or since the
   last import) gets a **grey pending candle** in its own time slot, built from the trade
   prices; it disappears once the real candle is imported.
-- **RSI / S-RSI / MACD / BB / ICHI / SMA** buttons — each independently toggles an indicator
+- **RSI / S-RSI / S-RSI 2 / MACD / BB / ICHI / SMA** buttons — each independently toggles an indicator
   (a pane under the candles, or lines on the price chart for BB, ICHI and SMA) and its buy rule.
   Candles at a buy signal turn **gold**. Hovering ICHI switches its rule between `cloud` (close
   breaks out above the Ichimoku cloud) and `tk` (Tenkan crosses above Kijun); the chart shows
   Tenkan (blue), Kijun (orange) and the cloud edges Span A (green) / Span B (red), already shifted
   to the candle they apply to.
+- **S-RSI 2** is a second Stochastic RSI with its own **candle size**: hover the button and pick one
+  of the coin's sizes (default `4h`; `srsi2iv=` in the URL) and its own trigger level (`srsi2=`).
+  Its %K/%D are computed on those candles and carried onto the chart's: each chart candle shows the
+  value of the last candle of that size that had **closed** by the chart candle's close, so a bigger
+  size gives a step line and nothing from a still-open bigger candle leaks in; a smaller size is
+  sampled at each chart candle's close. The value is only carried until the next candle of that
+  size should have closed; past a gap in the store (or where that size's store ends earlier than the
+  chart's — the status line says so) the line stops. The buy rule is the same cross as S-RSI, so on
+  a bigger size it fires on the first chart candle that sees the new value. The dev server is asked
+  for the extra candles only while the button is on; **Σ all coins** loads them per coin too, and a
+  coin without that size counts as failed.
 - **Golden when** — `all fire` (every enabled indicator fires on the same
   candle) or `any fires`.
 - **Trade simulation** — every buy signal opens a trade at that candle's close
@@ -51,7 +62,8 @@ npm run dev      # opens http://localhost:5173
   group; moves and excluded groups are remembered in the browser (localStorage), `reset`
   undoes the moves.
 - The selection lives in the URL (`?market=BTC-EUR&interval=1d&ind=rsi,macd&mode=any&stop=8&target=25&stake=1000&fee=0.25&skip=1`),
-  so a view can be bookmarked or reloaded (`ichi=cloud|tk` picks the Ichimoku rule).
+  so a view can be bookmarked or reloaded (`ichi=cloud|tk` picks the Ichimoku rule, `srsi2iv=4h`
+  the candle size of S-RSI 2).
 
 ## Buy rules (`src/signals.js`)
 
@@ -59,6 +71,7 @@ npm run dev      # opens http://localhost:5173
 |---|---|
 | RSI | RSI(14) ≤ 30 |
 | S-RSI | %K crosses above %D with %K ≤ 0.2 (StochRSI 14/3/3) |
+| S-RSI 2 | same, on the candle size picked for it (StochRSI 14/3/3 on e.g. 4h candles, aligned to the chart's) |
 | MACD | MACD line crosses above the signal line (histogram ≤ 0 → > 0), 12/26/9 |
 | BB | close at or below the lower Bollinger band (20, 2σ) |
 | ICHI | `cloud`: previous close at or below the cloud top, this close above it; `tk`: Tenkan-sen (9) crosses above Kijun-sen (26). Cloud = Span A/B (9/26/52) displaced 26 |

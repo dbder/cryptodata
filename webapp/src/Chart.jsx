@@ -151,6 +151,23 @@ const PANES = {
       return [k, d];
     },
   },
+  srsi2: {
+    title: 'Stoch RSI 2',
+    // Same lines as `srsi`, computed on the candle size of `p.srsi2Interval` and carried onto the chart
+    // candles (steps when that size is bigger than the chart's).
+    build(chart, pane, candles, s, p) {
+      const iv = p.srsi2Interval;
+      const k = chart.addSeries(LineSeries,
+        { color: COLORS.line1, lineWidth: 2, priceLineVisible: false, title: `K ${iv}` }, pane);
+      const d = chart.addSeries(LineSeries,
+        { color: COLORS.line2, lineWidth: 2, priceLineVisible: false, title: `D ${iv}` }, pane);
+      k.setData(pointsOf(candles, s.k2 ?? []));
+      d.setData(pointsOf(candles, s.d2 ?? []));
+      k.createPriceLine({ price: p.stochMax2, color: COLORS.gold, lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: 'buy' });
+      k.createPriceLine({ price: 0.8, color: COLORS.level, lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
+      return [k, d];
+    },
+  },
   vol: {
     title: 'Volume',
     build(chart, pane, candles) {
@@ -382,7 +399,7 @@ export default function Chart({ candles, series, buy, enabled, sim, ranged = fal
       paneSeriesRef.current.push(s);
     }
     let pane = 1;
-    const wanted = [...['rsi', 'srsi', 'macd'].filter((id) => enabled.includes(id)), ...(showVolume ? ['vol'] : [])];
+    const wanted = [...['rsi', 'srsi', 'srsi2', 'macd'].filter((id) => enabled.includes(id)), ...(showVolume ? ['vol'] : [])];
     for (const id of wanted) {
       paneSeriesRef.current.push(...PANES[id].build(chart, pane, view, viewSeries, params));
       pane++;
