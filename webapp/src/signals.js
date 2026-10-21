@@ -101,15 +101,11 @@ export const INDICATORS = [
   },
   {
     id: 'srsi2', label: 'S-RSI 2', buy: stochRsi2Buy,
-    hint: (p) => `second Stoch RSI on ${p.srsi2Interval} candles: %K crosses above %D, K ≤ ${fmtStoch(p.stochMax2)} — pick its candle size in the hover menu`,
+    hint: (p) => `second Stoch RSI on ${p.srsi2Interval} candles: %K crosses above %D, K ≤ ${fmtStoch(p.stochMax2)} — pick its candle size in the hover menu: any number of hours, days, weeks or months`,
     level: (p) => `${p.srsi2Interval} ${fmtStoch(p.stochMax2)}`,
     param: { key: 'stochMax2', min: 0.05, max: 0.95, step: 0.01, format: fmtStoch, label: 'K at or below' },
-    // The candle sizes on offer depend on the coin, so the options come from the view (`ctx.intervals`).
-    toggle: {
-      key: 'srsi2Interval',
-      label: 'candle size',
-      options: ({ intervals = [] }) => intervals.map((iv) => ({ value: iv, title: `Stoch RSI on ${iv} candles` })),
-    },
+    // A candle size: a count and a unit (`3h`, `5d`, …); the units on offer depend on the coin's store.
+    interval: { key: 'srsi2Interval', label: 'candle size' },
   },
   { id: 'macd', label: 'MACD', buy: macdBuy, hint: () => 'MACD line crosses above signal' },
   { id: 'bb', label: 'BB', buy: bollingerBuy, hint: () => 'close at or below the lower Bollinger band (20, 2σ); bands are drawn on the price chart' },

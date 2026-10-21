@@ -94,6 +94,11 @@ button.indicator .level { font-weight: 400; opacity: .75; font-size: 12px; }
 .slider-label { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .slider-label strong { color: var(--text); }
 .slider input[type=range] { width: 100%; accent-color: var(--gold); margin: 0; }
+.interval-picker { display: flex; gap: 6px; align-items: center; }
+.interval-picker input[type=number] {
+  width: 56px; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: 5px 6px; font: inherit; text-align: right;
+}
 .status { margin-left: auto; color: var(--muted); }
 .status strong { color: var(--text); }
 .error { color: #ff7b7b; }

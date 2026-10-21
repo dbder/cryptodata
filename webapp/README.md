@@ -29,8 +29,12 @@ npm run dev      # opens http://localhost:5173
   breaks out above the Ichimoku cloud) and `tk` (Tenkan crosses above Kijun); the chart shows
   Tenkan (blue), Kijun (orange) and the cloud edges Span A (green) / Span B (red), already shifted
   to the candle they apply to.
-- **S-RSI 2** is a second Stochastic RSI with its own **candle size**: hover the button and pick one
-  of the coin's sizes (default `4h`; `srsi2iv=` in the URL) and its own trigger level (`srsi2=`).
+- **S-RSI 2** is a second Stochastic RSI with its own **candle size**: hover the button and type a
+  count and pick a unit — any number of hours, days, weeks or months, e.g. `3h`, `5d`, `2W` (default
+  `4h`; `srsi2iv=` in the URL) — plus its own trigger level (`srsi2=`). A size the store does not
+  hold is merged by the dev server from the unit's base candles (`1h`, `1d`, `1W`, `1M`) the way
+  `2d` is, counted back from the newest closed base candle. The units on offer are those whose base
+  file the coin has.
   Its %K/%D are computed on those candles and carried onto the chart's: each chart candle shows the
   value of the last candle of that size that had **closed** by the chart candle's close, so a bigger
   size gives a step line and nothing from a still-open bigger candle leaks in; a smaller size is
@@ -62,7 +66,7 @@ npm run dev      # opens http://localhost:5173
   group; moves and excluded groups are remembered in the browser (localStorage), `reset`
   undoes the moves.
 - The selection lives in the URL (`?market=BTC-EUR&interval=1d&ind=rsi,macd&mode=any&stop=8&target=25&stake=1000&fee=0.25&skip=1`),
-  so a view can be bookmarked or reloaded (`ichi=cloud|tk` picks the Ichimoku rule, `srsi2iv=4h`
+  so a view can be bookmarked or reloaded (`ichi=cloud|tk` picks the Ichimoku rule, `srsi2iv=3h`
   the candle size of S-RSI 2).
 
 ## Buy rules (`src/signals.js`)
@@ -71,7 +75,7 @@ npm run dev      # opens http://localhost:5173
 |---|---|
 | RSI | RSI(14) ≤ 30 |
 | S-RSI | %K crosses above %D with %K ≤ 0.2 (StochRSI 14/3/3) |
-| S-RSI 2 | same, on the candle size picked for it (StochRSI 14/3/3 on e.g. 4h candles, aligned to the chart's) |
+| S-RSI 2 | same, on the candle size picked for it (StochRSI 14/3/3 on e.g. 3h or 5d candles, aligned to the chart's) |
 | MACD | MACD line crosses above the signal line (histogram ≤ 0 → > 0), 12/26/9 |
 | BB | close at or below the lower Bollinger band (20, 2σ) |
 | ICHI | `cloud`: previous close at or below the cloud top, this close above it; `tk`: Tenkan-sen (9) crosses above Kijun-sen (26). Cloud = Span A/B (9/26/52) displaced 26 |
@@ -83,6 +87,26 @@ Simulation rules live in `src/trades.js`; € result of a trade =
 `src/indicators.js` is a 1:1 port of the Java `Indicators` class (same NaN
 warmup conventions); on the same 199-candle window it reproduces the values in
 the `data-bitvavo-local*.csv` reports exactly.
+
+### Check against TradingView
+
+```
+npm run check:tv                                   # BTC-EUR and ETH-EUR, 1h 2h 4h 1d 1W 1M
+node scripts/check-tradingview.mjs SOL-EUR --intervals 1h,4h,1d
+```
+
+`scripts/check-tradingview.mjs` compares our Stoch RSI (14/3/3) per timeframe with TradingView's
+for the same Bitvavo market (`BITVAVO:BTCEUR`): it asks TradingView's public scanner for %K, %D
+and the close of the last *closed* bar, fetches that market's candles from Bitvavo's public API,
+runs `stochRsiLines` on them and compares the same bar (needs internet; the local store plays no
+part). Verdict per timeframe: `exact` (≤ 0.01 on the 0–100 scale), `ok` (≤ 0.5) or `MISMATCH`
+(exit code 1). Expect `exact` on 1h/2h/4h and `ok` on 1d/1W: TradingView's daily history of a
+Bitvavo market differs slightly from Bitvavo's own daily candles, which the stochastic window
+amplifies to a few tenths. Monthly bars are often not even the same bar on both sides
+(TradingView's month close is not Bitvavo's); those are shown but not judged. The webapp's own
+multiples (3h, 5d, …) cannot be checked this way: the scanner has no such timeframes, and on a
+chart TradingView starts those bars at clock boundaries while ours are counted back from the
+newest closed base candle.
 
 ## Table view
 
@@ -97,4 +121,5 @@ numbers, a min/max range. Click a coin to open it, on that row's interval, in th
 
 The dev server exposes the CSVs as JSON via `/api/markets`,
 `/api/klines?market=…&interval=…`, `/api/report` and `/api/trades` (see `vite.config.js`); no other
-backend is needed. Refresh candles with `KlineHistoryImportBitvavo` and reload the page.
+backend is needed. `/api/klines` serves any `N<unit>` interval: a store file when there is one, else
+the unit's base candles merged `N` at a time (`3h` from `1h`, `5d` from `1d`, `2W` from `1W`). Refresh candles with `KlineHistoryImportBitvavo` and reload the page.

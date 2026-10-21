@@ -75,6 +75,8 @@ function numOr(v, fallback) {
   const n = Number(v);
   return v !== null && Number.isFinite(n) && n > 0 ? n : fallback;
 }
+/** Units a candle size can be a multiple of; the dev server merges the unit's base candles (`1h` → `3h`). */
+const INTERVAL_UNITS = ['h', 'd', 'W', 'M'];
 const initial = fromUrl();
 /** Marks the coins the user actually traded (in the ledger `output/balance-bitvavo/trades.csv`). */
 export const OWN_ICON = '★';
@@ -354,7 +356,7 @@ export default function App() {
               ind={ind}
               on={enabled.includes(ind.id)}
               params={params}
-              ctx={{ intervals }}
+              ctx={{ units: INTERVAL_UNITS.filter((u) => intervals.includes(`1${u}`)) }}
               onToggle={() => toggle(ind.id)}
               onParam={(key, v) => setParams((cur) => ({ ...cur, [key]: v }))}
             />
@@ -451,28 +453,30 @@ export default function App() {
 
 /**
  * Indicator toggle; hovering shows the indicator's controls: a slider for its trigger
- * level (`ind.param`) and/or a segmented switch (`ind.toggle`, e.g. the SMA direction).
+ * level (`ind.param`), a segmented switch (`ind.toggle`, e.g. the SMA direction) and/or a
+ * candle-size picker (`ind.interval`: a count and a unit, the units from `ctx.units`).
  * `ind.level` overrides the little value badge on the button (defaults to the slider value).
- * A toggle's options may be a function of `ctx` (what the view knows, e.g. the coin's candle sizes).
  */
 function IndicatorButton({ ind, on, params, ctx = {}, onToggle, onParam }) {
   const level = ind.level?.(params) ?? (ind.param && ind.param.format(params[ind.param.key]));
-  const toggleOptions = typeof ind.toggle?.options === 'function' ? ind.toggle.options(ctx) : ind.toggle?.options ?? [];
   const button = (
     <button className={`indicator ${on ? 'on' : ''}`} title={ind.hint(params)} onClick={onToggle}>
       {ind.label}{level && <span className="level"> {level}</span>}
     </button>
   );
-  if (!ind.param && !ind.toggle) return button;
+  if (!ind.param && !ind.toggle && !ind.interval) return button;
   return (
     <span className="hover-picker">
       {button}
       <span className="options">
         <span className="slider">
-          {ind.toggle && ind.toggle.label && <span className="slider-label">{ind.toggle.label} <strong>{params[ind.toggle.key]}</strong></span>}
+          {ind.interval && (
+            <IntervalPicker value={params[ind.interval.key]} label={ind.interval.label} units={ctx.units ?? INTERVAL_UNITS}
+              onChange={(v) => onParam(ind.interval.key, v)} />
+          )}
           {ind.toggle && (
             <span className="segmented">
-              {toggleOptions.map((o) => (
+              {ind.toggle.options.map((o) => (
                 <button key={o.value} className={params[ind.toggle.key] === o.value ? 'active' : ''}
                   title={o.title} onClick={() => onParam(ind.toggle.key, o.value)}>
                   {o.value}
@@ -492,6 +496,27 @@ function IndicatorButton({ ind, on, params, ctx = {}, onToggle, onParam }) {
         </span>
       </span>
     </span>
+  );
+}
+
+const UNIT_NAMES = { h: 'hours', d: 'days', W: 'weeks', M: 'months' };
+
+/** A candle size as a count and a unit: `3h`, `5d`, `2W`. The count is typed, the unit picked. */
+function IntervalPicker({ value, label, units, onChange }) {
+  const [, count, unit] = /^(\d+)([hdWM])$/.exec(value) ?? [, '1', units[0]];
+  return (
+    <>
+      <span className="slider-label">{label} <strong>{value}</strong></span>
+      <span className="interval-picker">
+        <input type="number" min="1" step="1" value={count}
+          onChange={(e) => { const n = Math.floor(Number(e.target.value)); if (n >= 1) onChange(`${n}${unit}`); }} />
+        <span className="segmented">
+          {units.map((u) => (
+            <button key={u} className={u === unit ? 'active' : ''} title={UNIT_NAMES[u]} onClick={() => onChange(`${count}${u}`)}>{u}</button>
+          ))}
+        </span>
+      </span>
+    </>
   );
 }
 

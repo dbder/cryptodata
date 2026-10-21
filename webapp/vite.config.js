@@ -31,9 +31,28 @@ const ASSETS_URL = 'https://api.bitvavo.com/v2/assets';
 const NAMES_CACHE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../output/bitvavo-asset-names.json');
 const NAMES_TTL_MS = 60 * 60 * 1000;
 
-// Intervals the store does not hold itself, merged from a base interval on request (mirrors the
-// Java DerivedInterval): `2d` is every two consecutive 1d candles taken together.
-const DERIVED = { '2d': { base: '1d', factor: 2 } };
+// An interval the store does not hold itself is merged from the base interval of its unit on request
+// (mirrors the Java DerivedInterval): `3h` is every three consecutive 1h candles taken together, `2d`
+// two 1d candles, `2W` two 1W candles. Only `2d` is also listed as a timeframe of its own
+// (/api/markets); the others serve the second Stoch RSI, which can run on any multiple.
+const LISTED_DERIVED = ['2d'];
+const BASE_OF_UNIT = { h: '1h', d: '1d', W: '1W', M: '1M' };
+
+/** Store file and merge factor for a market/interval: its own file when the store has it, else its unit's base file; null without either. */
+function sourceOf(market, interval) {
+  const own = path.join(KLINES_DIR, `${market}_${interval}.csv`);
+  if (fs.existsSync(own)) return { file: own, factor: 1 };
+  const m = /^(\d+)([hdWM])$/.exec(interval);
+  if (!m || Number(m[1]) < 1) return null;
+  const base = path.join(KLINES_DIR, `${market}_${BASE_OF_UNIT[m[2]]}.csv`);
+  return fs.existsSync(base) ? { file: base, factor: Number(m[1]) } : null;
+}
+
+/** The candles of a source: read as they are, or merged `factor` at a time. */
+function loadCandles({ file, factor }) {
+  const candles = readCandles(file);
+  return factor === 1 ? candles : derive(candles, factor);
+}
 
 /** Parses a store CSV into candles, oldest first. */
 function readCandles(file) {
@@ -133,10 +152,10 @@ function mount(middlewares) {
           if (!m) continue;
           (markets[m[1]] ??= []).push(m[2]);
         }
-        // A market with the base interval in store also offers the intervals derived from it.
+        // A market with the base interval in store also offers the listed intervals derived from it.
         for (const intervals of Object.values(markets)) {
-          for (const [name, { base }] of Object.entries(DERIVED)) {
-            if (intervals.includes(base) && !intervals.includes(name)) intervals.push(name);
+          for (const name of LISTED_DERIVED) {
+            if (intervals.includes(BASE_OF_UNIT[name.at(-1)]) && !intervals.includes(name)) intervals.push(name);
           }
         }
         const list = Object.keys(markets)
@@ -158,13 +177,11 @@ function mount(middlewares) {
         if (!/^[A-Z0-9]+-[A-Z0-9]+$/.test(market) || !/^[0-9]+[hdWM]$/.test(interval)) {
           return json(res, 400, { error: 'bad market or interval' });
         }
-        const derived = DERIVED[interval];
-        const file = path.join(KLINES_DIR, `${market}_${derived?.base ?? interval}.csv`);
-        if (!fs.existsSync(file)) {
+        const src = sourceOf(market, interval);
+        if (!src) {
           return json(res, 404, { error: `no candles for ${market} ${interval}` });
         }
-        const candles = readCandles(file);
-        json(res, 200, derived ? derive(candles, derived.factor) : candles);
+        json(res, 200, loadCandles(src));
       });
 
   // The report rows (what CryptoAnalysisBitvavo writes to the XLSX), computed from the store on
@@ -215,16 +232,13 @@ const reportCache = new Map();
 
 /** The report row of one market/interval, or null when the store has no (or not enough) candles for it. */
 function reportRow(market, interval, indicators, indicatorKey) {
-  const derived = DERIVED[interval];
-  const file = path.join(KLINES_DIR, `${market}_${derived?.base ?? interval}.csv`);
-  if (!fs.existsSync(file)) return null;
-  const mtimeMs = fs.statSync(file).mtimeMs;
+  const src = sourceOf(market, interval);
+  if (!src) return null;
+  const mtimeMs = fs.statSync(src.file).mtimeMs;
   const key = `${market}|${interval}`;
   const hit = reportCache.get(key);
   if (hit && hit.mtimeMs === mtimeMs && hit.indicatorKey === indicatorKey) return hit.row;
-  const base = readCandles(file);
-  const candles = derived ? derive(base, derived.factor) : base;
-  const row = latestRow(market, interval, candles, indicators);
+  const row = latestRow(market, interval, loadCandles(src), indicators);
   reportCache.set(key, { mtimeMs, indicatorKey, row });
   return row;
 }
