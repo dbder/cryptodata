@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { latestRow, REPORT_INTERVALS, parseIndicators } from './src/report.js';
+import { latestRow, REPORT_INTERVALS, parseIndicators, sizedStochRsi, withSized } from './src/report.js';
 
 // Candle store written by KlineHistoryImportBitvavo / CryptoAnalysisBitvavo.
 const KLINES_DIR = path.resolve(
@@ -23,6 +23,9 @@ const INDICATOR_FILES = ['../indicators', '../src/main/resources/nl/debo/cryptod
 );
 
 const INTERVAL_ORDER = ['1h', '2h', '4h', '6h', '8h', '12h', '1d', '2d', '1W', '1M'];
+const MINUTE_STORE_INTERVALS = ['30m', '15m', '5m', '1m'];
+const BITVAVO_INTERVALS = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '8h', '12h', '1d', '1W', '1M'];
+const BITVAVO_CANDLES_URL = 'https://api.bitvavo.com/v2';
 
 // Coin names ("BTC" → "Bitcoin") come from Bitvavo's public asset list, like the Java report
 // (BitvavoClient.getMarketsAsync). Fetched at most once an hour; the last answer is kept on disk so
@@ -42,6 +45,15 @@ const BASE_OF_UNIT = { h: '1h', d: '1d', W: '1W', M: '1M' };
 function sourceOf(market, interval) {
   const own = path.join(KLINES_DIR, `${market}_${interval}.csv`);
   if (fs.existsSync(own)) return { file: own, factor: 1 };
+  const minute = /^(\d+)m$/.exec(interval);
+  if (minute && Number(minute[1]) > 1) {
+    for (const candidate of MINUTE_STORE_INTERVALS) {
+      const sourceMinutes = Number(candidate.slice(0, -1));
+      if (sourceMinutes >= Number(minute[1]) || Number(minute[1]) % sourceMinutes !== 0) continue;
+      const file = path.join(KLINES_DIR, `${market}_${candidate}.csv`);
+      if (fs.existsSync(file)) return { file, factor: Number(minute[1]) / sourceMinutes };
+    }
+  }
   const m = /^(\d+)([hdWM])$/.exec(interval);
   if (!m || Number(m[1]) < 1) return null;
   const base = path.join(KLINES_DIR, `${market}_${BASE_OF_UNIT[m[2]]}.csv`);
@@ -99,6 +111,165 @@ function derive(base, factor, now = Date.now()) {
     });
   }
   return out;
+}
+
+const bitvavoCache = new Map();
+const bitvavoInflight = new Map();
+const BITVAVO_CONCURRENCY = 4;
+let bitvavoActive = 0;
+const bitvavoWaiters = [];
+let bitvavoRate = { limit: 900, remaining: 900, resetAt: Date.now() + 60_000 };
+let bitvavoOfflineUntil = 0;
+
+function closeTime(openTime, interval) {
+  const match = /^(\d+)([mhdWM])$/.exec(interval);
+  const amount = Number(match[1]);
+  const unit = match[2];
+  if (unit === 'M') {
+    const date = new Date(openTime);
+    date.setUTCMonth(date.getUTCMonth() + amount);
+    return date.getTime() - 1;
+  }
+  const duration = { m: 60_000, h: 3_600_000, d: 86_400_000, W: 7 * 86_400_000 }[unit] * amount;
+  return openTime + duration - 1;
+}
+
+function nextClose(interval, now) {
+  const match = /^(\d+)([mhdWM])$/.exec(interval);
+  const amount = Number(match[1]);
+  const unit = match[2];
+  if (unit === 'M') {
+    const open = new Date(now);
+    open.setUTCDate(1);
+    open.setUTCHours(0, 0, 0, 0);
+    open.setUTCMonth(open.getUTCMonth() + amount);
+    return open.getTime();
+  }
+  const duration = { m: 60_000, h: 3_600_000, d: 86_400_000, W: 7 * 86_400_000 }[unit] * amount;
+  if (unit === 'W') {
+    const monday = new Date(now);
+    monday.setUTCHours(0, 0, 0, 0);
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    return monday.getTime() + duration;
+  }
+  return (Math.floor(now / duration) + 1) * duration;
+}
+
+function rateResetTime(header, now) {
+  const value = Number(header);
+  if (!Number.isFinite(value)) return now + 60_000;
+  if (value > 1e12) return value;
+  if (value > 1e9) return value * 1000;
+  return now + Math.max(1, value) * 1000;
+}
+
+async function acquireBitvavoSlot() {
+  if (bitvavoActive >= BITVAVO_CONCURRENCY) await new Promise((resolve) => bitvavoWaiters.push(resolve));
+  bitvavoActive++;
+}
+
+function releaseBitvavoSlot() {
+  bitvavoActive--;
+  bitvavoWaiters.shift()?.();
+}
+
+async function waitForBitvavoBudget() {
+  while (true) {
+    const now = Date.now();
+    if (bitvavoRate.resetAt <= now) bitvavoRate = { ...bitvavoRate, remaining: bitvavoRate.limit, resetAt: now + 60_000 };
+    if (bitvavoRate.remaining > 0) {
+      bitvavoRate.remaining--;
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, Math.max(1, bitvavoRate.resetAt - now)));
+  }
+}
+
+function syncBitvavoBudget(headers) {
+  const now = Date.now();
+  const limit = Number(headers.get('bitvavo-ratelimit-limit'));
+  const remaining = Number(headers.get('bitvavo-ratelimit-remaining'));
+  if (Number.isFinite(limit) || Number.isFinite(remaining)) {
+    bitvavoRate = {
+      limit: Number.isFinite(limit) ? limit : bitvavoRate.limit,
+      remaining: Number.isFinite(remaining) ? remaining : bitvavoRate.remaining,
+      resetAt: rateResetTime(headers.get('bitvavo-ratelimit-resetat') ?? headers.get('bitvavo-ratelimit-reset'), now),
+    };
+  }
+}
+
+function apiSourceFor(interval) {
+  if (BITVAVO_INTERVALS.includes(interval)) return { interval, factor: 1 };
+  const match = /^(\d+)([mhdWM])$/.exec(interval);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  const unit = match[2];
+  const candidates = BITVAVO_INTERVALS.filter((candidate) => candidate.endsWith(unit))
+    .map((candidate) => ({ interval: candidate, amount: Number(candidate.slice(0, -1)) }))
+    .filter((candidate) => candidate.amount < amount && amount % candidate.amount === 0)
+    .sort((a, b) => b.amount - a.amount);
+  return candidates.length ? { interval: candidates[0].interval, factor: amount / candidates[0].amount } : null;
+}
+
+async function bitvavoCandles(market, interval, now = Date.now()) {
+  const key = `${market}|${interval}`;
+  const cached = bitvavoCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.candles;
+  if (bitvavoInflight.has(key)) return bitvavoInflight.get(key);
+  if (bitvavoOfflineUntil > now) throw new Error('Bitvavo API temporarily unavailable');
+
+  const promise = (async () => {
+    await acquireBitvavoSlot();
+    try {
+      await waitForBitvavoBudget();
+      const url = new URL(`${BITVAVO_CANDLES_URL}/${market}/candles`);
+      url.searchParams.set('interval', interval);
+      url.searchParams.set('limit', '200');
+      const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      syncBitvavoBudget(response.headers);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const body = await response.json();
+      const candles = body.map(([openTime, open, high, low, close, volume]) => ({
+        openTime: Number(openTime), open: Number(open), high: Number(high), low: Number(low),
+        close: Number(close), volume: Number(volume), closeTime: closeTime(Number(openTime), interval),
+      })).sort((a, b) => a.openTime - b.openTime);
+      bitvavoOfflineUntil = 0;
+      bitvavoCache.set(key, { candles, expiresAt: nextClose(interval, now) });
+      return candles;
+    } catch (error) {
+      if (/fetch failed|network|socket|ECONN|ENOTFOUND/i.test(error.message)) bitvavoOfflineUntil = Date.now() + 30_000;
+      throw error;
+    } finally {
+      releaseBitvavoSlot();
+    }
+  })();
+  bitvavoInflight.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    bitvavoInflight.delete(key);
+  }
+}
+
+async function bitvavoSizedCandles(market, interval, now) {
+  const source = apiSourceFor(interval);
+  if (!source) throw new Error(`Bitvavo has no finer candle interval for ${interval}`);
+  const base = await bitvavoCandles(market, source.interval, now);
+  return {
+    candles: source.factor === 1 ? base : derive(base, source.factor, now),
+    source: `Bitvavo API ${source.interval}${source.factor > 1 ? ` (merged ×${source.factor})` : ''}`,
+  };
+}
+
+async function sizedCandles(market, interval, now) {
+  const stored = sourceOf(market, interval);
+  if (stored) {
+    return {
+      candles: loadCandles(stored),
+      source: `${path.basename(stored.file)}${stored.factor > 1 ? ` (merged ×${stored.factor})` : ''}`,
+    };
+  }
+  return bitvavoSizedCandles(market, interval, now);
 }
 
 let namesCache = null;   // { fetchedAt, names: { BTC: 'Bitcoin', … } }
@@ -174,7 +345,7 @@ function mount(middlewares) {
         const url = new URL(req.url, 'http://localhost');
         const market = url.searchParams.get('market') ?? '';
         const interval = url.searchParams.get('interval') ?? '';
-        if (!/^[A-Z0-9]+-[A-Z0-9]+$/.test(market) || !/^[0-9]+[hdWM]$/.test(interval)) {
+        if (!/^[A-Z0-9]+-[A-Z0-9]+$/.test(market) || !/^[0-9]+[mhdWM]$/.test(interval)) {
           return json(res, 400, { error: 'bad market or interval' });
         }
         const src = sourceOf(market, interval);
@@ -192,17 +363,53 @@ function mount(middlewares) {
           return json(res, 404, { error: `candle store not found: ${KLINES_DIR}` });
         }
         const names = await assetNames();
-        const indicators = readIndicators();
+        const { parts, ignored } = readIndicators();
+        const indicators = new Set(parts.filter((part) => typeof part === 'string'));
+        const sizedParts = parts.filter((part) => typeof part !== 'string');
         const indicatorKey = [...indicators].sort().join(',');
         const markets = [...new Set(fs.readdirSync(KLINES_DIR).map((f) => /^(.+)_[^_]+\.csv$/.exec(f)?.[1]).filter(Boolean))].sort();
+        const sizedByMarket = new Map();
+        const missing = new Map(sizedParts.map((part) => [`stochRsi@${part.interval}`, []]));
+        const failures = new Map(sizedParts.map((part) => [`stochRsi@${part.interval}`, new Set()]));
+        await Promise.all(markets.map(async (market) => {
+          const values = {};
+          for (const part of sizedParts) {
+            const key = `stochRsi@${part.interval}`;
+            try {
+              let { candles, source } = await sizedCandles(market, part.interval, Date.now());
+              let result = sizedStochRsi(candles);
+              if (!result && !source.startsWith('Bitvavo API ')) {
+                ({ candles, source } = await bitvavoSizedCandles(market, part.interval, Date.now()));
+                result = sizedStochRsi(candles);
+              }
+              values[key] = result ? { ...result, source } : null;
+            } catch (error) {
+              values[key] = null;
+              failures.get(key).add(error.message);
+            }
+            if (!values[key]) missing.get(key).push(market);
+          }
+          sizedByMarket.set(market, values);
+        }));
         const rows = [];
         for (const market of markets) {
           for (const interval of REPORT_INTERVALS) {
             const row = reportRow(market, interval, indicators, indicatorKey);
-            if (row) rows.push({ ...row, name: nameOf(names, market) });   // name added outside the cache: it can change independently of the candles
+            if (row) rows.push({ ...withSized(row, sizedByMarket.get(market) ?? {}), name: nameOf(names, market) });
           }
         }
-        json(res, 200, { intervals: REPORT_INTERVALS, indicators: [...indicators], generatedAt: Date.now(), rows });
+        const notes = {
+          ignored,
+          missing: sizedParts.map((part) => ({
+            label: `STOCH-RSI ${part.size}`,
+            coins: missing.get(`stochRsi@${part.interval}`),
+          })).filter((entry) => entry.coins.length),
+          errors: sizedParts.map((part) => ({
+            label: `STOCH-RSI ${part.size}`,
+            messages: [...failures.get(`stochRsi@${part.interval}`)],
+          })).filter((entry) => entry.messages.length),
+        };
+        json(res, 200, { intervals: REPORT_INTERVALS, indicators: parts, notes, generatedAt: Date.now(), rows });
       });
 
   // The user's own trades (all markets), oldest first; [] when the ledger does not exist yet.

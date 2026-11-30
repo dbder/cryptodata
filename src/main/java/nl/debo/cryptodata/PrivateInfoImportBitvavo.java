@@ -1,5 +1,6 @@
 package nl.debo.cryptodata;
 
+import nl.debo.cryptodata.bak.CryptoAnalysisBitvavo;
 import nl.debo.cryptodata.tools.BitvavoClient;
 import nl.debo.cryptodata.tools.BitvavoCredentials;
 import nl.debo.cryptodata.tools.BitvavoPrivateClient;

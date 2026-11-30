@@ -124,6 +124,15 @@ an Excel-like filter menu (⏷): sort, a searchable checklist of the column's va
 numbers, a min/max range. Click a coin to open it, on that row's interval, in the chart view.
 `?view=table` in the URL opens the table directly.
 
+The table's indicator columns follow the active lines in the configured `indicators` file/resource, in file order.
+Repeat `STOCH-RSI` with a size to add independent raw-value columns, for example `STOCH-RSI 5mins`,
+`STOCH-RSI 2days` and `STOCH-RSI 1month`; English and Dutch unit words and short forms are accepted.
+Each sized value uses its newest closed candle, contributes to Score when available, and shows its
+candle close time and source on hover. The server uses a matching candle-store file, merges finer
+stored candles when possible, and otherwise fetches a supported interval from Bitvavo's public API.
+These sized entries affect the web table only; the Java report continues to use the unsized
+indicators.
+
 The dev server exposes the CSVs as JSON via `/api/markets`,
 `/api/klines?market=…&interval=…`, `/api/report` and `/api/trades` (see `vite.config.js`); no other
 backend is needed. `/api/klines` serves any `N<unit>` interval: a store file when there is one, else

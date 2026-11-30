@@ -2,6 +2,11 @@
 
 Hier houden we bij wat er verandert in het project.
 
+## [21] - 2026-11-30
+
+### Nieuw
+- De webtabel bouwt de indicatorgroepen nu in de volgorde van `indicators`. Herhaal `STOCH-RSI` met een interval, zoals `STOCH-RSI 5mins`, `STOCH-RSI 2days` of `STOCH-RSI 1month`, voor losse kolommen; hun geldige waarden tellen mee in Score. Het webrapport gebruikt candles uit de lokale opslag, bouwt ze uit fijnere opgeslagen intervallen of haalt waar nodig Bitvavo-candles op. De tabel toont ontbrekende markten en geeft bij elke sized waarde de sluittijd en bron weer. De Java-analyse negeert deze webtabel-only regels.
+
 ## [20] - 2026-10-21
 
 ### Nieuw

@@ -34,7 +34,7 @@
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.target>25</maven.compiler.target>
-    <main.class>nl.debo.cryptodata.CryptoAnalysisBitvavo</main.class>
+    <main.class>nl.debo.cryptodata.bak.CryptoAnalysisBitvavo</main.class>
     <maven.compiler.source>25</maven.compiler.source>
   </properties>
 </project>

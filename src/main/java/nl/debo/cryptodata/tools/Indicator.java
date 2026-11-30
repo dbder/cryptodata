@@ -68,6 +68,9 @@ public enum Indicator {
             if (text.isEmpty() || text.startsWith("#")) {
                 continue;
             }
+            if (isSizedStochRsi(text)) {
+                continue;
+            }
             selection.add(parse(text));
         }
         if (selection.isEmpty()) {
@@ -75,6 +78,10 @@ public enum Indicator {
                     "The indicators file selects nothing; choose at least one of " + labels());
         }
         return selection;
+    }
+
+    private static boolean isSizedStochRsi(String text) {
+        return text.matches("(?i)STOCH[-_ ]?RSI\\s+\\d+\\s*(?:m|mins?|minutes?|minuut|minuten|h|hrs?|hours?|uur|uren|d|days?|dag|dagen|w|wks?|weeks?|weken|mo|mos|months?|maand|maanden)");
     }
 
     /**

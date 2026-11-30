@@ -35,10 +35,14 @@ export default function ReportTable({ onOpen }) {
   };
   useEffect(() => { if (!cached) load(); }, []);
 
-  const columns = useMemo(() => (report ? columnsFor(new Set(report.indicators)) : []), [report]);
+  const columns = useMemo(() => (report ? columnsFor(report.indicators) : []), [report]);
   // Cell text once per row, so filtering and the checklists compare what the user sees.
   const rows = useMemo(
-    () => (report?.rows ?? []).map((raw) => ({ raw, text: Object.fromEntries(columns.map((c) => [c.key, formatCell(c, raw[c.key])])) })),
+    () => (report?.rows ?? []).map((source) => {
+      const raw = { ...source };
+      for (const col of columns) if (isNumeric(col) && raw[col.key] == null) raw[col.key] = NaN;
+      return { raw, text: Object.fromEntries(columns.map((c) => [c.key, formatCell(c, raw[c.key])])) };
+    }),
     [report, columns]
   );
   const colByKey = useMemo(() => Object.fromEntries(columns.map((c) => [c.key, c])), [columns]);
@@ -85,7 +89,14 @@ export default function ReportTable({ onOpen }) {
         {report && !loading && (
           <span>
             {filtered.length === rows.length ? `${rows.length} rows` : `${filtered.length} of ${rows.length} rows`}
-            {' '}· {report.intervals.join(' · ')} · {report.indicators.join(', ')}
+            {' '}· {report.intervals.join(' · ')} · {report.indicators.map((part) => typeof part === 'string' ? part : `STOCH-RSI ${part.size}`).join(', ')}
+            {report.notes?.ignored?.length > 0 && <> · ignored: {report.notes.ignored.join(', ')}</>}
+            {report.notes?.missing?.map((entry) => (
+              <span key={entry.label} title={entry.coins.join(', ')}> · no value for {entry.label} ({entry.coins.length} coins)</span>
+            ))}
+            {report.notes?.errors?.map((entry) => (
+              <span key={entry.label} title={entry.messages.join('; ')}> · {entry.label}: {entry.messages.join('; ')}</span>
+            ))}
             {activeKeys.length > 0 && <> · filtered on {activeKeys.map((k) => colByKey[k]?.header ?? k).join(', ')} <button className="link" onClick={() => setFilters({})}>clear all</button></>}
             {' '}· computed {generated} UTC <button className="link" onClick={load}>refresh</button>
           </span>
@@ -121,7 +132,8 @@ export default function ReportTable({ onOpen }) {
             {sorted.map(({ raw, text }) => (
               <tr key={`${raw.symbol}|${raw.interval}`}>
                 {columns.map((col) => (
-                  <td key={col.key} className={`${isNumeric(col) ? 'num' : col.kind} ${highlight(col, raw[col.key])}`}>
+                  <td key={col.key} className={`${isNumeric(col) ? 'num' : col.kind} ${highlight(col, raw[col.key])}`}
+                    title={col.closeTimeKey && raw[col.closeTimeKey] ? `Candle closed ${raw[col.closeTimeKey]} · ${raw[col.sourceKey]}` : undefined}>
                     {col.key === 'symbol'
                       ? <button className="link coin" title={`open ${raw.symbol} ${raw.interval} in the chart`} onClick={() => onOpen(raw.symbol, raw.interval)}>{text[col.key]}</button>
                       : text[col.key]}

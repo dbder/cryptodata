@@ -1,5 +1,6 @@
-package nl.debo.cryptodata;
+package nl.debo.cryptodata.bak;
 
+import nl.debo.cryptodata.KlineHistoryImportBitvavo;
 import nl.debo.cryptodata.predict.AlwaysUpBaseline;
 import nl.debo.cryptodata.tools.BitvavoClient;
 import nl.debo.cryptodata.tools.Market;

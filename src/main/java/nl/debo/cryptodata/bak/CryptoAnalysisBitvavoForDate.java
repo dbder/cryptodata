@@ -1,4 +1,4 @@
-package nl.debo.cryptodata;
+package nl.debo.cryptodata.bak;
 
 import nl.debo.cryptodata.tools.BitvavoClient;
 import nl.debo.cryptodata.tools.CryptoAnalysis;

@@ -131,6 +131,33 @@ export function dutchDate(ms) {
   return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} '${String(d.getUTCFullYear() % 100).padStart(2, '0')}`;
 }
 
+/** Raw StochRSI value and close time of the newest complete candle in a sized candle series. */
+export function sizedStochRsi(candles, now = Date.now()) {
+  const closed = candles.filter((c) => c.closeTime <= now).slice(-WINDOW);
+  const values = stochasticRsi(rsi(closed.map((c) => c.close), RSI_PERIOD), STOCH_RSI_PERIOD);
+  for (let i = closed.length - 1; i >= 0; i--) {
+    if (!Number.isNaN(values[i])) return { value: values[i], closeTime: new Date(closed[i].closeTime).toISOString() };
+  }
+  return null;
+}
+
+/** Adds web-only sized StochRSI fields and includes their valid values in Score. */
+export function withSized(row, values) {
+  const fields = {};
+  const sizedStats = [];
+  for (const [key, result] of Object.entries(values)) {
+    fields[key] = result?.value ?? NaN;
+    fields[`${key}CloseTime`] = result?.closeTime ?? '';
+    fields[`${key}Source`] = result?.source ?? '';
+    if (Number.isFinite(result?.value)) sizedStats.push(result.value);
+  }
+  const stats = [row.rsi / 100, row.stochRsi, row.k, row.d, row.madr, row.macdStat, row.ichimokuStat]
+    .filter(Number.isFinite)
+    .concat(sizedStats);
+  const score = stats.length ? stats.reduce((sum, value) => sum + value, 0) / stats.length : 0.5;
+  return { ...row, ...fields, score, scoreRange: unitRange(score) };
+}
+
 /**
  * The columns of the XLSX, in order (XslxPrinter.COLUMNS): header, the row field, how to show it
  * (text / center / 2 or 4 decimals), the indicator it belongs to (null = always shown) and the
@@ -175,14 +202,34 @@ export const COLUMNS = [
   { header: 'Score Range', key: 'scoreRange', kind: 'center' },
 ];
 
-/** The columns shown for a run on `indicators` (a Set of names). */
-export const columnsFor = (indicators) => COLUMNS.filter((c) => !c.gate || indicators.has(c.gate));
+/** The columns shown for the ordered parts parsed from the `indicators` resource. */
+export function columnsFor(parts) {
+  const selected = Array.isArray(parts) ? parts : [...parts];
+  const columns = COLUMNS.filter((c) => !c.gate && c.key !== 'score' && c.key !== 'scoreRange');
+  for (const part of selected) {
+    if (typeof part === 'string') {
+      columns.push(...COLUMNS.filter((c) => c.gate === part));
+    } else if (part?.type === 'STOCH-RSI') {
+      const key = `stochRsi@${part.interval}`;
+      columns.push({
+        header: `StochRSI ${part.size}`,
+        key,
+        kind: 'dec4',
+        band: [0.8, 0.2],
+        closeTimeKey: `${key}CloseTime`,
+        sourceKey: `${key}Source`,
+      });
+    }
+  }
+  columns.push(...COLUMNS.filter((c) => c.key === 'score' || c.key === 'scoreRange'));
+  return columns;
+}
 export const isNumeric = (col) => col.kind === 'dec2' || col.kind === 'dec4';
 
 /** Cell text as the XLSX shows it. */
 export function formatCell(col, value) {
-  if (col.kind === 'dec2') return Number.isNaN(value) ? '' : fixed(value, 2);
-  if (col.kind === 'dec4') return Number.isNaN(value) ? '' : fixed(value, 4);
+  if (col.kind === 'dec2') return value == null || Number.isNaN(value) ? '' : fixed(value, 2);
+  if (col.kind === 'dec4') return value == null || Number.isNaN(value) ? '' : fixed(value, 4);
   return value ?? '';
 }
 
@@ -214,12 +261,42 @@ export function highlight(col, value) {
   return '';
 }
 
-/**
- * Parses the `indicators` resource (one name per line, `#` comments) into a Set; an empty or
- * invalid selection falls back to all seven so the table never comes up blank.
- */
+const unitNames = new Map([
+  ['m', 'm'], ['min', 'm'], ['mins', 'm'], ['minute', 'm'], ['minutes', 'm'], ['minuut', 'm'], ['minuten', 'm'],
+  ['h', 'h'], ['hr', 'h'], ['hrs', 'h'], ['hour', 'h'], ['hours', 'h'], ['uur', 'h'], ['uren', 'h'],
+  ['d', 'd'], ['day', 'd'], ['days', 'd'], ['dag', 'd'], ['dagen', 'd'],
+  ['w', 'W'], ['wk', 'W'], ['wks', 'W'], ['week', 'W'], ['weeks', 'W'], ['weken', 'W'],
+  ['mo', 'M'], ['mos', 'M'], ['month', 'M'], ['months', 'M'], ['maand', 'M'], ['maanden', 'M'],
+]);
+
+function parseSizedStochRsi(text) {
+  const match = /^STOCH[-_ ]?RSI\s+(\d+)\s*([a-zA-Z]+)$/.exec(text);
+  if (!match || Number(match[1]) < 1) return null;
+  const [, amountText, unitText] = match;
+  const unit = unitText === 'M' ? 'M' : unitNames.get(unitText.toLowerCase());
+  if (!unit) return null;
+  const size = text.replace(/^STOCH[-_ ]?RSI\s+/i, '');
+  return { type: 'STOCH-RSI', size, interval: `${Number(amountText)}${unit}` };
+}
+
+/** Parses ordered plain or sized indicator parts; bad lines are reported and an empty selection falls back. */
 export function parseIndicators(text) {
-  const names = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-  const valid = names.filter((n) => ALL_INDICATORS.includes(n.toUpperCase())).map((n) => n.toUpperCase());
-  return new Set(valid.length ? valid : ALL_INDICATORS);
+  const parts = [];
+  const ignored = [];
+  const seen = new Set();
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+  for (const line of lines) {
+    const sized = parseSizedStochRsi(line);
+    const normalized = line.toUpperCase().replace(/[_ ]/g, '-');
+    const part = sized ?? (ALL_INDICATORS.includes(normalized) ? normalized : null);
+    if (!part) {
+      ignored.push(line);
+      continue;
+    }
+    const identity = typeof part === 'string' ? part : part.interval;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    parts.push(part);
+  }
+  return { parts: parts.length ? parts : [...ALL_INDICATORS], ignored };
 }
