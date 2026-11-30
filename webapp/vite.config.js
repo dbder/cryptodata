@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { latestRow, REPORT_INTERVALS, parseIndicators, sizedStochRsi, withSized } from './src/report.js';
+import { latestRow, REPORT_INTERVAL, parseIndicators, sizedStochRsi, withSized } from './src/report.js';
 
 // Candle store written by KlineHistoryImportBitvavo / CryptoAnalysisBitvavo.
 const KLINES_DIR = path.resolve(
@@ -355,9 +355,8 @@ function mount(middlewares) {
         json(res, 200, loadCandles(src));
       });
 
-  // The report rows (what CryptoAnalysisBitvavo writes to the XLSX), computed from the store on
-  // request: every market × REPORT_INTERVALS. Rows are cached per source file until it changes, so
-  // the first call does the work and later ones are instant.
+  // The report rows, computed from the store on request: one daily row per market. Rows are cached
+  // per source file until it changes, so the first call does the work and later ones are instant.
   middlewares.use('/api/report', async (req, res) => {
         if (!fs.existsSync(KLINES_DIR)) {
           return json(res, 404, { error: `candle store not found: ${KLINES_DIR}` });
@@ -393,10 +392,8 @@ function mount(middlewares) {
         }));
         const rows = [];
         for (const market of markets) {
-          for (const interval of REPORT_INTERVALS) {
-            const row = reportRow(market, interval, indicators, indicatorKey);
-            if (row) rows.push({ ...withSized(row, sizedByMarket.get(market) ?? {}), name: nameOf(names, market) });
-          }
+          const row = reportRow(market, REPORT_INTERVAL, indicators, indicatorKey);
+          if (row) rows.push({ ...withSized(row, sizedByMarket.get(market) ?? {}), name: nameOf(names, market) });
         }
         const notes = {
           ignored,
@@ -409,7 +406,7 @@ function mount(middlewares) {
             messages: [...failures.get(`stochRsi@${part.interval}`)],
           })).filter((entry) => entry.messages.length),
         };
-        json(res, 200, { intervals: REPORT_INTERVALS, indicators: parts, notes, generatedAt: Date.now(), rows });
+        json(res, 200, { indicators: parts, notes, generatedAt: Date.now(), rows });
       });
 
   // The user's own trades (all markets), oldest first; [] when the ledger does not exist yet.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { columnsFor, isNumeric, formatCell, highlight, REPORT_INTERVALS } from './report.js';
+import { columnsFor, isNumeric, formatCell, highlight } from './report.js';
 
 // The last report fetched, kept across view switches so coming back to the table is instant.
 let cached = null;
@@ -7,10 +7,10 @@ let cached = null;
 const MAX_LISTED = 1000;   // distinct values shown in a filter checklist before asking to search
 
 /**
- * The XLSX report as a table: one row per coin and interval, the same columns, number formats and
- * red/green cells as the sheet. Every column header has an Excel-like filter menu (sort, a value
+ * The web report: one row per coin using daily candles for unsized indicators, with number formats
+ * and red/green cells. Every column header has an Excel-like filter menu (sort, a value
  * checklist with search, min/max for numbers). Default order: Score ascending, buys on top.
- * Clicking a coin opens it in the chart view (`onOpen(symbol, interval)`).
+ * Clicking a coin opens it in the chart view on daily candles (`onOpen(symbol, interval)`).
  */
 export default function ReportTable({ onOpen }) {
   const [report, setReport] = useState(cached);
@@ -70,7 +70,7 @@ export default function ReportTable({ onOpen }) {
     const cmp = isNumeric(col)
       ? (a, b) => { const av = a.raw[sort.key], bv = b.raw[sort.key]; return Number.isNaN(av) - Number.isNaN(bv) || (av - bv) * dir; }   // NaN last either way
       : (a, b) => a.text[sort.key].localeCompare(b.text[sort.key]) * dir;
-    return [...filtered].sort((a, b) => cmp(a, b) || a.raw.symbol.localeCompare(b.raw.symbol) || a.raw.interval.localeCompare(b.raw.interval));
+    return [...filtered].sort((a, b) => cmp(a, b) || a.raw.symbol.localeCompare(b.raw.symbol));
   }, [filtered, sort, colByKey]);
 
   const setFilter = (key, f) => setFilters((cur) => {
@@ -89,7 +89,7 @@ export default function ReportTable({ onOpen }) {
         {report && !loading && (
           <span>
             {filtered.length === rows.length ? `${rows.length} rows` : `${filtered.length} of ${rows.length} rows`}
-            {' '}· {report.intervals.join(' · ')} · {report.indicators.map((part) => typeof part === 'string' ? part : `STOCH-RSI ${part.size}`).join(', ')}
+            {' '}· {report.indicators.map((part) => typeof part === 'string' ? part : `STOCH-RSI ${part.size}`).join(', ')}
             {report.notes?.ignored?.length > 0 && <> · ignored: {report.notes.ignored.join(', ')}</>}
             {report.notes?.missing?.map((entry) => (
               <span key={entry.label} title={entry.coins.join(', ')}> · no value for {entry.label} ({entry.coins.length} coins)</span>
@@ -130,7 +130,7 @@ export default function ReportTable({ onOpen }) {
           </thead>
           <tbody>
             {sorted.map(({ raw, text }) => (
-              <tr key={`${raw.symbol}|${raw.interval}`}>
+              <tr key={raw.symbol}>
                 {columns.map((col) => (
                   <td key={col.key} className={`${isNumeric(col) ? 'num' : col.kind} ${highlight(col, raw[col.key])}`}
                     title={col.closeTimeKey && raw[col.closeTimeKey] ? `Candle closed ${raw[col.closeTimeKey]} · ${raw[col.sourceKey]}` : undefined}>
@@ -176,9 +176,7 @@ function FilterMenu({ col, alignRight, filter, candidates, sort, onSort, onChang
     const list = [...seen.entries()];
     list.sort(numeric
       ? ([, a], [, b]) => Number.isNaN(a) - Number.isNaN(b) || a - b
-      : col.key === 'interval'
-        ? ([a], [b]) => REPORT_INTERVALS.indexOf(a) - REPORT_INTERVALS.indexOf(b)   // 1d, 2d, 1W, 1M rather than alphabetical
-        : ([a], [b]) => a.localeCompare(b));
+      : ([a], [b]) => a.localeCompare(b));
     return list.map(([text]) => text);
   }, [candidates, col.key, numeric]);
   const needle = search.trim().toLowerCase();

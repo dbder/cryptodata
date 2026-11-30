@@ -244,7 +244,7 @@ export default function App() {
   const activePreset = RANGE_PRESETS.find((p) => (p.months === null ? !from && !to : from === monthsAgo(p.months) && !to))?.label;
   const inRange = sim.lastIndex - sim.firstIndex + 1;
 
-  // A coin clicked in the report table: show it, on the row's interval, in the chart view.
+  // A coin clicked in the report table: show it on daily candles in the chart view.
   const openInChart = (symbol, iv) => { setMarket(symbol); setTimeframe(iv); setView('chart'); };
 
   return (
@@ -253,8 +253,8 @@ export default function App() {
         {view === 'table' ? (
           <div className="group">
             <label>Report</label>
-            <span className="muted" title="the rows CryptoAnalysisBitvavo writes to output/data-bitvavo-local<date>.xlsx, computed from the candle store; click a coin to open it in the chart">
-              same columns as the XLSX report · click a coin to chart it · ⏷ filters a column
+            <span className="muted" title="one row per coin, computed from the candle store; click a coin to open it in the chart">
+              click a coin to chart it · ⏷ filters a column
             </span>
           </div>
         ) : (<>

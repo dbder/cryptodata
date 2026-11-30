@@ -115,13 +115,15 @@ newest closed base candle.
 
 ## Table view
 
-The `chart` / `table` switch at the top right swaps the chart for the report: the rows
-`CryptoAnalysisBitvavo` writes to `output/data-bitvavo-local<date>.xlsx`, computed live from the
-candle store by the dev server (`/api/report`, same 199-candle window, indicators and
-`indicators` selection as the Java run, see `src/report.js`). Same columns, number formats and
-red/green cells as the sheet; sorted on Score ascending by default (buys on top). Every header has
-an Excel-like filter menu (⏷): sort, a searchable checklist of the column's values and, for
-numbers, a min/max range. Click a coin to open it, on that row's interval, in the chart view.
+The `chart` / `table` switch at the top right swaps the chart for the web report: one row per coin,
+computed live from daily candles in the store by the dev server (`/api/report`, same 199-candle
+window and `indicators` selection, see `src/report.js`). It uses the same indicator calculations,
+number formats and red/green cells as the XLSX, but unlike the Java report it has no `Interval`
+column and does not repeat each coin for 1d, 2d, 1W and 1M. Unsized indicator columns use daily
+candles; each sized `STOCH-RSI` column uses its own candle size. The table is sorted on Score
+ascending by default (buys on top). Every header has an Excel-like filter menu (⏷): sort, a
+searchable checklist of the column's values and, for numbers, a min/max range. Click a coin to open
+it on 1d in the chart view.
 `?view=table` in the URL opens the table directly.
 
 The table's indicator columns follow the active lines in the configured `indicators` file/resource, in file order.

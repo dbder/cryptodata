@@ -1,12 +1,12 @@
-// The "sheet" of the Java analysis (CryptoAnalysis → XslxPrinter), computed from the candle store:
-// one ResultRow per market and interval, with the same columns, ranges and score as the XLSX report.
+// The web report, computed from the candle store: one row per market using daily candles for
+// unsized indicators, with the same indicator calculations, ranges and score as the XLSX report.
 // Pure functions, used by the dev server (vite.config.js, which serves /api/report) and the table view.
 import { rsi, stochasticRsi, sma, ema, macdLine, maDistanceRatio, scaledMacdHistogram, zScoreNormalize, ichimoku, ichimokuStat, ICHIMOKU_PERIODS } from './indicators.js';
 
 /** Candles per row: CryptoAnalysis asks for 200 and the store answers with the newest 199 closed ones. */
 export const WINDOW = 199;
-/** The intervals the Bitvavo report covers (CryptoAnalysisBitvavo: exchange intervals plus the derived 2d). */
-export const REPORT_INTERVALS = ['1d', '2d', '1W', '1M'];
+/** Base interval for unsized indicators and the report row's Begin, Time and Close values. */
+export const REPORT_INTERVAL = '1d';
 /** Indicator names as the `indicators` resource spells them. */
 export const ALL_INDICATORS = ['RSI', 'STOCH-RSI', 'K', 'D', 'MACD', 'MADR', 'ICHIMOKU'];
 
@@ -159,16 +159,14 @@ export function withSized(row, values) {
 }
 
 /**
- * The columns of the XLSX, in order (XslxPrinter.COLUMNS): header, the row field, how to show it
- * (text / center / 2 or 4 decimals), the indicator it belongs to (null = always shown) and the
- * red/green rule: `band` = [sell from, buy to] (≥ first is red, ≤ second is green), `zero` = above
- * zero green, below red.
+ * Web report columns adapted from XslxPrinter.COLUMNS, with Interval omitted for its one-row-per-
+ * market view: header, row field, display kind, indicator gate (null = always shown), and red/green
+ * rule (`band` = [sell from, buy to], `zero` = above zero green and below red).
  */
 export const COLUMNS = [
   { header: 'Symbol', key: 'symbol', kind: 'text' },
   { header: 'Name', key: 'name', kind: 'text' },
   { header: 'EUR/USD', key: 'quoteCurrency', kind: 'center' },
-  { header: 'Interval', key: 'interval', kind: 'center' },
   { header: 'Begin', key: 'begin', kind: 'center' },
   { header: 'Time', key: 'time', kind: 'text' },
   { header: 'Close', key: 'close', kind: 'dec2' },

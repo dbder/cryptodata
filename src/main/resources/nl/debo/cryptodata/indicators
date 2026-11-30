@@ -5,6 +5,7 @@
 #   STOCH-RSI 2days   (also 2d, 2 days, 2 dagen)
 #   STOCH-RSI 1month  (also 1M, 1 month, 1 maand)
 # Sized STOCH-RSI entries are web-table only and are ignored by the Java report.
+# In the web table, unsized indicators use daily candles; sized STOCH-RSI entries use their own size.
 #
 #   RSI        Relative Strength Index (0..100)
 #   STOCH-RSI  Stochastic RSI, the raw 0..1 value before smoothing
